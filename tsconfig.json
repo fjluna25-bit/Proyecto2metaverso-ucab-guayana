@@ -1,0 +1,30 @@
+// Fija el TypeScript estricto del metaverso para shared, client y server.
+// No emite JavaScript: solo rechaza código que no cumple el contrato común del campus.
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    // El cliente dibuja en canvas. Las APIs de Node se tiparán cuando exista el servidor.
+    "lib": ["ES2022", "DOM"],
+    "strict": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "forceConsistentCasingInFileNames": true,
+    // Cada archivo debe poder leerse solo, igual que hace Node al quitar los tipos.
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": [
+    "shared/src/**/*.ts",
+    "client/src/**/*.ts",
+    "server/src/**/*.ts"
+  ]
+}
