@@ -1,21 +1,18 @@
-import {
-  DefinicionSala,
-  EstadoSala,
-  IdSala,
-} from '../../shared/src/catalogoSalas';
+import type { ResultadoSeleccionSala } from "./elegirSala";
 
 /**
- * Representa el resultado tipado de evaluar la selección de una zona del campus,
- * distinguiendo si permite el ingreso inmediato o si permanece cerrada por obra.
+ * Representa el estado visual inmutable del cartel de obra en el mapa del
+ * campus UCAB Guayana para mostrar, reemplazar u ocultar el aviso.
  */
-export type ResultadoEleccionSala = {
-  readonly estado: EstadoSala;
-  readonly sala: DefinicionSala;
-};
+export interface EstadoAvisoConstruccion {
+  readonly visible: boolean;
+  readonly mensajePrincipal: string;
+  readonly mensajeDetalle: string;
+}
 
 /**
  * Define el ancho y el alto actuales del lienzo HTML5 en píxeles para centrar
- * el aviso visual de obra sin depender de coordenadas fijas del mapa completo.
+ * el cartel de obra sin depender de coordenadas fijas del mapa del campus.
  */
 export interface DimensionesLienzo {
   readonly ancho: number;
@@ -23,19 +20,8 @@ export interface DimensionesLienzo {
 }
 
 /**
- * Agrupa los textos inmutables que se presentan al jugador cuando intenta entrar
- * a un recinto del campus que todavía no forma parte de las salas habilitadas.
- */
-export interface DatosAvisoConstruccion {
-  readonly visible: boolean;
-  readonly nombreSala: string;
-  readonly detalleSala: string;
-  readonly mensajeEstado: string;
-}
-
-/**
  * Centraliza los colores y tipografías utilizados en Canvas 2D para destacar
- * el cartel de obra sobre el escenario sin alterar el estilo visual del cliente.
+ * el cartel de zona en obra sin alterar el estilo visual del cliente.
  */
 interface PaletaAvisoConstruccion {
   readonly veloFondo: string;
@@ -53,16 +39,34 @@ interface PaletaAvisoConstruccion {
 }
 
 /**
- * Establece el ancho máximo en píxeles de la tarjeta informativa que advierte
- * al estudiante cuando selecciona una zona no jugable dentro del campus.
+ * Texto principal exigido por la especificación del metaverso para indicar
+ * que una sala del campus aún no está disponible para jugar.
  */
-const anchoTarjetaAviso = 440;
+const textoAvisoConstruccion = "En construcción";
+
+/**
+ * Mensaje secundario que explica al estudiante por qué todavía no puede
+ * ingresar a la zona seleccionada en el mapa de la UCAB Guayana.
+ */
+const detalleAvisoConstruccion =
+  "Esta zona del campus UCAB Guayana aún no está habilitada para jugar.";
+
+/**
+ * Etiqueta superior de estado que acompaña al cartel preventivo en el mapa.
+ */
+const etiquetaEstadoObra = "Zona no disponible";
+
+/**
+ * Establece el ancho máximo en píxeles de la tarjeta informativa que advierte
+ * al jugador cuando selecciona un recinto cerrado dentro del campus.
+ */
+const anchoTarjetaAviso = 420;
 
 /**
  * Fija la altura en píxeles de la tarjeta de advertencia para alojar la franja
- * preventiva, la etiqueta de estado y la descripción breve del recinto.
+ * preventiva, la etiqueta de estado, el título y la descripción breve.
  */
-const altoTarjetaAviso = 176;
+const altoTarjetaAviso = 156;
 
 /**
  * Determina el grosor vertical en píxeles de la banda diagonal superior que
@@ -72,71 +76,65 @@ const altoFranjaObra = 14;
 
 /**
  * Define la separación horizontal en píxeles entre cada franja diagonal de la
- * cinta preventiva dibujada en el borde superior del aviso.
+ * cinta preventiva dibujada en el borde superior del cartel.
  */
 const anchoPasoFranja = 24;
 
 /**
  * Guarda la configuración cromática y tipográfica usada al trazar el cartel
- * de recinto no disponible directamente sobre el contexto 2D.
+ * de recinto en construcción directamente sobre el contexto 2D.
  */
 const paletaAvisoConstruccion: PaletaAvisoConstruccion = {
-  veloFondo: 'rgba(15, 23, 42, 0.45)',
-  fondoTarjeta: '#1e293b',
-  bordeTarjeta: '#f59e0b',
-  franjaAmarilla: '#f59e0b',
-  franjaOscura: '#0f172a',
-  fondoEtiqueta: '#fef3c7',
-  textoEtiqueta: '#92400e',
-  textoPrincipal: '#f8fafc',
-  textoSecundario: '#cbd5e1',
-  fuenteEtiqueta: 'bold 12px sans-serif',
-  fuenteTitulo: 'bold 18px sans-serif',
-  fuenteDetalle: '13px sans-serif',
+  veloFondo: "rgba(15, 23, 42, 0.45)",
+  fondoTarjeta: "#1e293b",
+  bordeTarjeta: "#f59e0b",
+  franjaAmarilla: "#f59e0b",
+  franjaOscura: "#0f172a",
+  fondoEtiqueta: "#fef3c7",
+  textoEtiqueta: "#92400e",
+  textoPrincipal: "#f8fafc",
+  textoSecundario: "#cbd5e1",
+  fuenteEtiqueta: "bold 12px sans-serif",
+  fuenteTitulo: "bold 20px sans-serif",
+  fuenteDetalle: "13px sans-serif",
 };
 
 /**
- * Construye de forma inmutable el resultado de evaluar una sala del catálogo
- * para que el cliente procese igual las zonas jugables y las cerradas.
+ * Construye el estado inicial oculto del aviso antes de que el jugador
+ * seleccione alguna zona en el mapa del campus UCAB Guayana.
  */
-export function crearResultadoEleccionSala(
-  sala: DefinicionSala,
-): ResultadoEleccionSala {
+export function crearEstadoAvisoInicial(): EstadoAvisoConstruccion {
   return {
-    estado: sala.estado,
-    sala,
+    visible: false,
+    mensajePrincipal: "",
+    mensajeDetalle: "",
   };
 }
 
 /**
- * Mantiene intacta la sala elegida previamente por el jugador cuando el resultado
- * corresponde a una zona en construcción, cambiando solo ante una sala jugable.
+ * Devuelve un estado inmutable para ocultar el aviso cuando el jugador cierra
+ * el cartel o ingresa a una de las salas habilitadas del campus.
  */
-export function conservarEleccionAnteConstruccion(
-  eleccionActual: IdSala | null,
-  resultado: ResultadoEleccionSala,
-): IdSala | null {
-  if (resultado.estado === 'Construccion') {
-    return eleccionActual;
-  }
-  return resultado.sala.id;
+export function ocultarAvisoConstruccion(): EstadoAvisoConstruccion {
+  return crearEstadoAvisoInicial();
 }
 
 /**
- * Prepara los textos de visualización cuando el resultado está en construcción y
- * devuelve nulo si la sala está abierta para evitar mostrar alertas innecesarias.
+ * Actualiza de forma inmutable el estado del aviso según el resultado recibido:
+ * muestra o reemplaza «En construcción» si no es jugable, o lo oculta si lo es.
  */
-export function construirDatosAvisoConstruccion(
-  resultado: ResultadoEleccionSala,
-): DatosAvisoConstruccion | null {
-  if (resultado.estado !== 'Construccion') {
-    return null;
+export function actualizarAvisoConstruccion(
+  estadoActual: EstadoAvisoConstruccion,
+  resultado: ResultadoSeleccionSala,
+): EstadoAvisoConstruccion {
+  if (resultado.tipo === "entrar") {
+    return estadoActual.visible ? ocultarAvisoConstruccion() : estadoActual;
   }
+
   return {
     visible: true,
-    nombreSala: resultado.sala.nombre,
-    detalleSala: resultado.sala.detalle,
-    mensajeEstado: 'En construcción',
+    mensajePrincipal: textoAvisoConstruccion,
+    mensajeDetalle: detalleAvisoConstruccion,
   };
 }
 
@@ -172,18 +170,18 @@ function dibujarFranjaObra(
 }
 
 /**
- * Renderiza en Canvas 2D el cartel de «En construcción» cuando el resultado
- * evaluado corresponde a una sala cerrada, sin modificar la elección de sala.
+ * Renderiza en Canvas 2D el cartel «En construcción» cuando el estado está
+ * visible y omite el dibujo si se seleccionó una sala jugable.
  */
 export function dibujarAvisoConstruccion(
   contexto: CanvasRenderingContext2D,
-  resultado: ResultadoEleccionSala,
+  estado: EstadoAvisoConstruccion,
   dimensiones: DimensionesLienzo,
 ): boolean {
-  const datosAviso = construirDatosAvisoConstruccion(resultado);
-  if (datosAviso === null) {
+  if (!estado.visible) {
     return false;
   }
+
   const anchoTarjeta = Math.min(
     anchoTarjetaAviso,
     Math.max(260, dimensiones.ancho - 32),
@@ -191,6 +189,7 @@ export function dibujarAvisoConstruccion(
   const izquierda = Math.round((dimensiones.ancho - anchoTarjeta) / 2);
   const superior = Math.round((dimensiones.alto - altoTarjetaAviso) / 2);
   const anchoTexto = anchoTarjeta - 48;
+
   contexto.save();
   contexto.fillStyle = paletaAvisoConstruccion.veloFondo;
   contexto.fillRect(0, 0, dimensiones.ancho, dimensiones.alto);
@@ -200,31 +199,28 @@ export function dibujarAvisoConstruccion(
   contexto.lineWidth = 2;
   contexto.strokeRect(izquierda, superior, anchoTarjeta, altoTarjetaAviso);
   dibujarFranjaObra(contexto, izquierda, superior, anchoTarjeta);
+
   contexto.fillStyle = paletaAvisoConstruccion.fondoEtiqueta;
-  contexto.fillRect(izquierda + 24, superior + 28, 128, 24);
+  contexto.fillRect(izquierda + 24, superior + 28, 148, 24);
   contexto.fillStyle = paletaAvisoConstruccion.textoEtiqueta;
   contexto.font = paletaAvisoConstruccion.fuenteEtiqueta;
-  contexto.fillText(datosAviso.mensajeEstado, izquierda + 36, superior + 44);
+  contexto.fillText(etiquetaEstadoObra, izquierda + 34, superior + 44);
+
   contexto.fillStyle = paletaAvisoConstruccion.textoPrincipal;
   contexto.font = paletaAvisoConstruccion.fuenteTitulo;
   contexto.fillText(
-    datosAviso.nombreSala,
+    estado.mensajePrincipal,
     izquierda + 24,
-    superior + 82,
+    superior + 86,
     anchoTexto,
   );
+
   contexto.fillStyle = paletaAvisoConstruccion.textoSecundario;
   contexto.font = paletaAvisoConstruccion.fuenteDetalle;
   contexto.fillText(
-    datosAviso.detalleSala,
+    estado.mensajeDetalle,
     izquierda + 24,
-    superior + 112,
-    anchoTexto,
-  );
-  contexto.fillText(
-    'Zona no habilitada todavía. Se conserva tu selección de sala actual.',
-    izquierda + 24,
-    superior + 144,
+    superior + 120,
     anchoTexto,
   );
   contexto.restore();
