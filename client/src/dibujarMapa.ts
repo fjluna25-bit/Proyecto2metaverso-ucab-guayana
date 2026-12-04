@@ -1,5 +1,5 @@
-import { buscarSalaPorId } from "../../shared/src/catalogoSalas";
-import { listarZonas } from "./zonasMapa";
+import { buscarSalaPorId } from "../../shared/src/catalogoSalas.js";
+import { listarZonas } from "./zonasMapa.js";
 
 // Representa las zonas del campus con la geometría compartida y sus nombres.
 export function dibujarMapa(contexto: CanvasRenderingContext2D): void {

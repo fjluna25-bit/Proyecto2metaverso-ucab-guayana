@@ -1,8 +1,8 @@
 
-import { esSalaJugable } from "../../shared/src/catalogoSalas";
-import type { IdSala } from "../../shared/src/catalogoSalas";
-import { listarZonas } from "./zonasMapa";
-import type { ZonaMapa } from "./zonasMapa";
+import { esSalaJugable } from "../../shared/src/catalogoSalas.js";
+import type { IdSala } from "../../shared/src/catalogoSalas.js";
+import { listarZonas } from "./zonasMapa.js";
+import type { ZonaMapa } from "./zonasMapa.js";
 
 /** Representa la posición del cursor o jugador dentro del mapa del campus. */
 export interface PuntoMapa {
