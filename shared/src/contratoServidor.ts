@@ -23,6 +23,22 @@ export type RespuestaRegistro =
   | { ok: true; cuenta: RegistroAceptado }
   | { ok: false; error: ErrorRegistro };
 
+// El inicio usa los mismos campos del registro y devuelve la fecha de vencimiento.
+export type SolicitudInicioSesion = SolicitudRegistro;
+
+// Identidad y ficha opaca que el cliente presenta al conectarse a una sala.
+export interface CuentaConSesion extends RegistroAceptado {
+  venceEn: number;
+}
+
+// El mismo rechazo cubre usuario desconocido y contraseña incorrecta.
+export type RespuestaInicioSesion =
+  | { ok: true; cuenta: CuentaConSesion }
+  | { ok: false; error: "credencialesInvalidas" | "solicitudInvalida" };
+
+// Un movimiento transporta coordenadas en píxeles de la sala autenticada.
+export type CargaMovimiento = import("./movimiento.js").Punto;
+
 // Carga con la que una conexión ya autenticada pide entrar a una sala.
 export interface CargaFicha {
   ficha: string;
@@ -41,6 +57,10 @@ export interface CargaSalidaJugador {
 
 // Ruta HTTP que crea la cuenta del estudiante.
 export const rutaRegistro = "/registro";
+
+// Rutas para verificar credenciales y revocar la ficha de una sesión.
+export const rutaInicioSesion = "/sesion";
+export const rutaCerrarSesion = "/salir";
 
 // Ruta HTTP que confirma que el proceso del campus está en marcha.
 export const rutaSalud = "/salud";

@@ -1,7 +1,7 @@
 import { equal, ok } from "node:assert/strict";
 import { test } from "node:test";
 import { crearMensaje, textoAMensaje } from "../../shared/src/mensaje.js";
-import { rutaRegistro, rutaSalud, rutaSocket } from "../../shared/src/contratoServidor.js";
+import { rutaRegistro, rutaSalud, rutaSocket, rutaInicioSesion, rutaCerrarSesion } from "../../shared/src/contratoServidor.js";
 import { abrirPersistencia } from "./persistencia.js";
 import { aceptacionWebSocket } from "./marcoSocket.js";
 import { crearServidor } from "./servidor.js";
@@ -34,11 +34,12 @@ function esperarApertura(socket: WebSocket): Promise<void> {
 }
 
 // Encola los textos del socket para leerlos en el orden en que llegaron.
-function colaDeTextos(socket: WebSocket): { tomar(): Promise<string> } {
+function colaDeTextos(socket: WebSocket, incluirMovimiento = false): { tomar(): Promise<string> } {
   const pendientes: string[] = [];
   const esperas: Array<(texto: string) => void> = [];
   socket.addEventListener("message", (evento) => {
     const texto = String(evento.data);
+    if (!incluirMovimiento && textoAMensaje(texto)?.tipo === "mover") return;
     const espera = esperas.shift();
     if (espera !== undefined) {
       espera(texto);
@@ -164,6 +165,62 @@ test("registra por HTTP y anuncia entrada y salida por el mismo proceso", async 
     for (const socket of sockets) {
       socket.close();
     }
+    await servidor.cerrar();
+    persistencia.cerrar();
+  }
+});
+
+test("sesión y movimiento se mantienen dentro de la sala autenticada", async () => {
+  const persistencia = abrirPersistencia(":memory:");
+  const servidor = crearServidor({ persistencia });
+  const puerto = await servidor.escuchar(0);
+  const sockets: WebSocket[] = [];
+  // Busca un aviso concreto entre las entradas y posiciones iniciales de la sala.
+  async function esperarMovimiento(cola: { tomar(): Promise<string> }, jugador: string): Promise<void> {
+    while (true) {
+      const mensaje = textoAMensaje(await conTiempo(cola.tomar(), 2000));
+      if (mensaje?.tipo === "mover" && mensaje.origen === jugador && JSON.stringify(mensaje.carga) === '{"x":100,"y":120}') return;
+    }
+  }
+  try {
+    const cuentas: Array<{ usuarioId: number; ficha: string }> = [];
+    for (const nombre of ["Ana", "Luis", "Fabio"]) {
+      const alta = await pedirRegistro(puerto, { nombre, clave: "claveSegura42" });
+      cuentas.push((JSON.parse(alta.texto) as { cuenta: { usuarioId: number; ficha: string } }).cuenta);
+    }
+    const pedirSesion = (nombre: string, clave: string) => fetch(`http://127.0.0.1:${puerto}${rutaInicioSesion}`, { method: "POST", body: JSON.stringify({ nombre, clave }) });
+    equal((await pedirSesion("Ana", "incorrecta")).status, 401);
+    equal((await pedirSesion("Ausente", "incorrecta")).status, 401);
+    const acceso = await pedirSesion("Ana", "claveSegura42");
+    equal(acceso.status, 200);
+    const cuentaSesion = (await acceso.json() as { cuenta: { ficha: string } }).cuenta;
+    const colas: Array<{ tomar(): Promise<string> }> = [];
+    for (let indice = 0; indice < cuentas.length; indice++) {
+      const cuenta = cuentas[indice]!;
+      const socket = new WebSocket(`ws://127.0.0.1:${puerto}${rutaSocket}`);
+      sockets.push(socket);
+      await conTiempo(esperarApertura(socket), 2000);
+      colas.push(colaDeTextos(socket, true));
+      const sala = indice === 2 ? "casaEstudiante" : "comunicacionSocial";
+      socket.send(JSON.stringify(crearMensaje("entrarSala", String(cuenta.usuarioId), sala, { ficha: indice === 0 ? cuentaSesion.ficha : cuenta.ficha })));
+      await conTiempo(colas[indice]!.tomar(), 2000);
+    }
+    const movimientosAjenos: string[] = [];
+    sockets[2]!.addEventListener("message", (evento) => movimientosAjenos.push(String(evento.data)));
+    const primerId = String(cuentas[0]!.usuarioId);
+    sockets[0]!.send(JSON.stringify(crearMensaje("mover", primerId, "casaEstudiante", { x: 100, y: 120 })));
+    sockets[0]!.send(JSON.stringify(crearMensaje("mover", String(cuentas[1]!.usuarioId), "comunicacionSocial", { x: 100, y: 120 })));
+    sockets[0]!.send(JSON.stringify(crearMensaje("mover", primerId, "comunicacionSocial", { x: 100, y: 120 })));
+    await esperarMovimiento(colas[1]!, primerId);
+    sockets[2]!.send(JSON.stringify(crearMensaje("mover", String(cuentas[2]!.usuarioId), "casaEstudiante", { x: 100, y: 120 })));
+    await esperarMovimiento(colas[2]!, String(cuentas[2]!.usuarioId));
+    await new Promise((resolver) => setTimeout(resolver, 100));
+    equal(movimientosAjenos.some((texto) => textoAMensaje(texto)?.origen === primerId), false);
+    const cierre = await fetch(`http://127.0.0.1:${puerto}${rutaCerrarSesion}`, { method: "POST", body: JSON.stringify({ ficha: cuentaSesion.ficha }) });
+    equal(cierre.status, 200);
+    equal((await fetch(`http://127.0.0.1:${puerto}${rutaCerrarSesion}`, { method: "POST", body: JSON.stringify({ ficha: cuentaSesion.ficha }) })).status, 401);
+  } finally {
+    for (const socket of sockets) socket.close();
     await servidor.cerrar();
     persistencia.cerrar();
   }

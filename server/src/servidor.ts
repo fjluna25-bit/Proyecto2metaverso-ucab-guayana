@@ -1,10 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
-import { mensajeATexto, textoAMensaje } from "../../shared/src/mensaje.js";
+import { crearMensaje, mensajeATexto, textoAMensaje } from "../../shared/src/mensaje.js";
+import { anchoSala, altoSala } from "../../shared/src/dimensionesSalas.js";
+import type { Punto } from "../../shared/src/movimiento.js";
 import {
   puertoServidor,
   rutaRegistro,
+  rutaInicioSesion,
+  rutaCerrarSesion,
   rutaSalud,
   rutaSocket,
   type SolicitudRegistro,
@@ -14,10 +18,12 @@ import {
   type RepositorioPersistencia,
 } from "./persistencia.js";
 import { registrarUsuario } from "./registro.js";
+import { crearGestorSesiones } from "./sesion.js";
 import {
   entrarJugador,
   estadoVacio,
   salirJugador,
+  ocupantesDeSala,
   type EstadoPresencia,
   type ResultadoPresencia,
 } from "./presencia.js";
@@ -25,12 +31,6 @@ import { abrirSocketTexto, type SocketTexto } from "./marcoSocket.js";
 
 // Tope del JSON de alta, para no leer un cuerpo enorme en el proceso del campus.
 const limiteCuerpo = 4096;
-
-// Datos que el socket necesita para tratar la conexión como un estudiante.
-interface SesionCampus {
-  usuarioId: string;
-  nombre: string;
-}
 
 // Dependencias con las que se arma el proceso HTTP del campus.
 export interface OpcionesServidor {
@@ -124,8 +124,10 @@ function leerFicha(carga: unknown): string | null {
 
 // Levanta HTTP y WebSocket en un mismo proceso y ata cada socket a un estudiante.
 export function crearServidor(opciones: OpcionesServidor): ServidorCampus {
-  const sesiones = new Map<string, SesionCampus>();
+  const sesiones = crearGestorSesiones(opciones.persistencia);
   const conexiones = new Map<string, SocketTexto>();
+  const fichasConexion = new Map<string, string>();
+  const posiciones = new Map<string, Punto>();
   let estado: EstadoPresencia = estadoVacio;
   let siguienteConexion = 0;
 
@@ -135,6 +137,8 @@ export function crearServidor(opciones: OpcionesServidor): ServidorCampus {
     for (const conexionId of resultado.conexionesACerrar) {
       const conexion = conexiones.get(conexionId);
       conexiones.delete(conexionId);
+      fichasConexion.delete(conexionId);
+      posiciones.delete(conexionId);
       conexion?.cerrar();
     }
     for (const aviso of resultado.avisos) {
@@ -151,21 +155,39 @@ export function crearServidor(opciones: OpcionesServidor): ServidorCampus {
       return;
     }
     conexiones.delete(conexionId);
+    fichasConexion.delete(conexionId);
+    posiciones.delete(conexionId);
     aplicar(salirJugador(estado, conexionId));
   }
 
   // Entra a la sala solo si la ficha corresponde al estudiante que dice ser.
   function alTexto(conexionId: string, texto: string): void {
     const mensaje = textoAMensaje(texto);
-    if (mensaje === null || mensaje.tipo !== "entrarSala") {
+    if (mensaje === null) {
       return;
     }
+    if (mensaje.tipo === "mover") {
+      const ficha = fichasConexion.get(conexionId);
+      const sesion = ficha === undefined ? null : sesiones.consultar(ficha);
+      const jugador = estado[conexionId];
+      if (sesion === null) { conexiones.get(conexionId)?.cerrar(); alCerrar(conexionId); return; }
+      if (jugador === undefined || jugador.jugadorId !== sesion.usuarioId || mensaje.origen !== jugador.jugadorId || mensaje.salaId !== jugador.salaId || mensaje.carga === null || typeof mensaje.carga !== "object") return;
+      const punto = mensaje.carga as Record<string, unknown>;
+      if (typeof punto.x !== "number" || typeof punto.y !== "number" || !Number.isFinite(punto.x) || !Number.isFinite(punto.y) || punto.x < 0 || punto.x > anchoSala || punto.y < 0 || punto.y > altoSala) return;
+      const posicion = { x: punto.x, y: punto.y };
+      posiciones.set(conexionId, posicion);
+      const aviso = mensajeATexto(crearMensaje("mover", jugador.jugadorId, jugador.salaId, posicion));
+      for (const ocupante of ocupantesDeSala(estado, jugador.salaId)) conexiones.get(ocupante.conexionId)?.enviarTexto(aviso);
+      return;
+    }
+    if (mensaje.tipo !== "entrarSala") return;
     const ficha = leerFicha(mensaje.carga);
-    const sesion = ficha === null ? undefined : sesiones.get(ficha);
-    if (sesion === undefined || sesion.usuarioId !== mensaje.origen) {
+    const sesion = ficha === null ? null : sesiones.consultar(ficha);
+    if (sesion === null || sesion.usuarioId !== mensaje.origen) {
       conexiones.get(conexionId)?.cerrar();
       return;
     }
+    const anterior = estado[conexionId];
     aplicar(
       entrarJugador(estado, {
         conexionId,
@@ -174,6 +196,18 @@ export function crearServidor(opciones: OpcionesServidor): ServidorCampus {
         salaId: mensaje.salaId,
       }),
     );
+    const actual = estado[conexionId];
+    if (actual === undefined || actual.jugadorId !== sesion.usuarioId || actual.salaId !== mensaje.salaId) return;
+    fichasConexion.set(conexionId, ficha!);
+    if (anterior?.salaId !== actual.salaId || anterior.jugadorId !== actual.jugadorId) posiciones.set(conexionId, { x: anchoSala / 2, y: altoSala / 2 });
+    for (const ocupante of ocupantesDeSala(estado, actual.salaId)) {
+      const posicion = posiciones.get(ocupante.conexionId);
+      if (posicion !== undefined) conexiones.get(conexionId)?.enviarTexto(mensajeATexto(crearMensaje("mover", ocupante.jugadorId, actual.salaId, posicion)));
+    }
+    const propia = posiciones.get(conexionId);
+    if (propia !== undefined) for (const ocupante of ocupantesDeSala(estado, actual.salaId)) {
+      if (ocupante.conexionId !== conexionId) conexiones.get(ocupante.conexionId)?.enviarTexto(mensajeATexto(crearMensaje("mover", actual.jugadorId, actual.salaId, propia)));
+    }
   }
 
   const http = createServer((pedido, respuesta) => {
@@ -190,14 +224,29 @@ export function crearServidor(opciones: OpcionesServidor): ServidorCampus {
       responder(respuesta, 200, { estado: "ok" });
       return;
     }
-    if (pedido.method !== "POST" || ruta !== rutaRegistro) {
+    if (pedido.method !== "POST" || ![rutaRegistro, rutaInicioSesion, rutaCerrarSesion].includes(ruta)) {
       responder(respuesta, 404, { ok: false, error: "solicitudInvalida" });
       return;
     }
     const texto = await leerCuerpo(pedido);
+    if (ruta === rutaCerrarSesion) {
+      let ficha: string | null = null;
+      try { ficha = texto === null ? null : leerFicha(JSON.parse(texto) as unknown); } catch { /* Cuerpo inválido. */ }
+      if (ficha === null || sesiones.consultar(ficha) === null) { responder(respuesta, 401, { ok: false, error: "sesionInvalida" }); return; }
+      sesiones.cerrar(ficha);
+      for (const [conexionId, fichaActiva] of fichasConexion) if (fichaActiva === ficha) { conexiones.get(conexionId)?.cerrar(); alCerrar(conexionId); }
+      responder(respuesta, 200, { ok: true });
+      return;
+    }
     const solicitud = texto === null ? null : leerSolicitud(texto);
     if (solicitud === null) {
       responder(respuesta, 400, { ok: false, error: "solicitudInvalida" });
+      return;
+    }
+    if (ruta === rutaInicioSesion) {
+      const acceso = sesiones.iniciar(solicitud.nombre, solicitud.clave);
+      if (acceso === null) { responder(respuesta, 401, { ok: false, error: "credencialesInvalidas" }); return; }
+      responder(respuesta, 200, { ok: true, cuenta: { usuarioId: Number(acceso.sesion.usuarioId), nombre: acceso.sesion.nombre, ficha: acceso.ficha, venceEn: acceso.sesion.venceEn } });
       return;
     }
     const resultado = registrarUsuario(opciones.persistencia, solicitud);
@@ -206,10 +255,7 @@ export function crearServidor(opciones: OpcionesServidor): ServidorCampus {
       responder(respuesta, estadoHttp, resultado);
       return;
     }
-    sesiones.set(resultado.cuenta.ficha, {
-      usuarioId: String(resultado.cuenta.usuarioId),
-      nombre: resultado.cuenta.nombre,
-    });
+    sesiones.emitir(resultado.cuenta.usuarioId, resultado.cuenta.nombre, resultado.cuenta.ficha);
     responder(respuesta, 201, resultado);
   }
 
