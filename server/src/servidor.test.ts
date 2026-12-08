@@ -1,0 +1,170 @@
+import { equal, ok } from "node:assert/strict";
+import { test } from "node:test";
+import { crearMensaje, textoAMensaje } from "../../shared/src/mensaje.js";
+import { rutaRegistro, rutaSalud, rutaSocket } from "../../shared/src/contratoServidor.js";
+import { abrirPersistencia } from "./persistencia.js";
+import { aceptacionWebSocket } from "./marcoSocket.js";
+import { crearServidor } from "./servidor.js";
+
+// Falla la espera si el campus no contesta a tiempo.
+function conTiempo<T>(promesa: Promise<T>, milisegundos: number): Promise<T> {
+  return new Promise((resolver, rechazar) => {
+    const reloj = setTimeout(() => rechazar(new Error("tiempo")), milisegundos);
+    promesa.then(
+      (valor) => {
+        clearTimeout(reloj);
+        resolver(valor);
+      },
+      (error: unknown) => {
+        clearTimeout(reloj);
+        rechazar(error);
+      },
+    );
+  });
+}
+
+// Espera a que el socket del jugador quede abierto.
+function esperarApertura(socket: WebSocket): Promise<void> {
+  return new Promise((resolver, rechazar) => {
+    socket.addEventListener("open", () => resolver(), { once: true });
+    socket.addEventListener("error", () => rechazar(new Error("socket")), {
+      once: true,
+    });
+  });
+}
+
+// Encola los textos del socket para leerlos en el orden en que llegaron.
+function colaDeTextos(socket: WebSocket): { tomar(): Promise<string> } {
+  const pendientes: string[] = [];
+  const esperas: Array<(texto: string) => void> = [];
+  socket.addEventListener("message", (evento) => {
+    const texto = String(evento.data);
+    const espera = esperas.shift();
+    if (espera !== undefined) {
+      espera(texto);
+      return;
+    }
+    pendientes.push(texto);
+  });
+  return {
+    tomar(): Promise<string> {
+      const listo = pendientes.shift();
+      if (listo !== undefined) {
+        return Promise.resolve(listo);
+      }
+      return new Promise((resolver) => {
+        esperas.push(resolver);
+      });
+    },
+  };
+}
+
+// Pide un alta y devuelve el estado HTTP y el texto, para ver que no viaja la clave.
+async function pedirRegistro(
+  puerto: number,
+  cuerpo: { nombre: string; clave: string },
+): Promise<{ estado: number; texto: string }> {
+  const respuesta = await fetch(`http://127.0.0.1:${puerto}${rutaRegistro}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(cuerpo),
+  });
+  return { estado: respuesta.status, texto: await respuesta.text() };
+}
+
+test("la prueba del socket coincide con el ejemplo del protocolo", () => {
+  equal(
+    aceptacionWebSocket("dGhlIHNhbXBsZSBub25jZQ=="),
+    "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+  );
+});
+
+test("registra por HTTP y anuncia entrada y salida por el mismo proceso", async () => {
+  const persistencia = abrirPersistencia(":memory:");
+  const servidor = crearServidor({ persistencia });
+  const puerto = await servidor.escuchar(0);
+  const claveAna = "clave1234";
+  const sockets: WebSocket[] = [];
+  try {
+    const salud = await fetch(`http://127.0.0.1:${puerto}${rutaSalud}`);
+    equal(salud.status, 200);
+
+    const alta = await pedirRegistro(puerto, { nombre: "Ana", clave: claveAna });
+    equal(alta.estado, 201);
+    ok(!alta.texto.includes(claveAna));
+    ok(!alta.texto.includes("claveHash"));
+    ok(!alta.texto.includes("clave_hash"));
+    const cuentaAna = JSON.parse(alta.texto) as {
+      ok: boolean;
+      cuenta: { usuarioId: number; nombre: string; ficha: string };
+    };
+    equal(cuentaAna.ok, true);
+    equal(cuentaAna.cuenta.nombre, "Ana");
+
+    const duplicado = await pedirRegistro(puerto, {
+      nombre: "Ana",
+      clave: "otraClave9",
+    });
+    equal(duplicado.estado, 409);
+    const invalido = await pedirRegistro(puerto, { nombre: "A", clave: "123" });
+    equal(invalido.estado, 400);
+
+    const altaLuis = await pedirRegistro(puerto, {
+      nombre: "Luis",
+      clave: "campus2026",
+    });
+    equal(altaLuis.estado, 201);
+    const cuentaLuis = JSON.parse(altaLuis.texto) as {
+      ok: boolean;
+      cuenta: { usuarioId: number; nombre: string; ficha: string };
+    };
+
+    const ana = new WebSocket(`ws://127.0.0.1:${puerto}${rutaSocket}`);
+    const luis = new WebSocket(`ws://127.0.0.1:${puerto}${rutaSocket}`);
+    sockets.push(ana, luis);
+    await conTiempo(Promise.all([esperarApertura(ana), esperarApertura(luis)]), 2000);
+    const textosAna = colaDeTextos(ana);
+    const textosLuis = colaDeTextos(luis);
+
+    const propiaAna = textosAna.tomar();
+    ana.send(
+      JSON.stringify(
+        crearMensaje("entrarSala", String(cuentaAna.cuenta.usuarioId), "comunicacionSocial", {
+          ficha: cuentaAna.cuenta.ficha,
+        }),
+      ),
+    );
+    const textoAna = await conTiempo(propiaAna, 2000);
+    equal(textoAMensaje(textoAna)?.tipo, "entrarSala");
+
+    const avisoParaAna = textosAna.tomar();
+    const propiaLuis = textosLuis.tomar();
+    const companeroDeLuis = textosLuis.tomar();
+    luis.send(
+      JSON.stringify(
+        crearMensaje("entrarSala", String(cuentaLuis.cuenta.usuarioId), "comunicacionSocial", {
+          ficha: cuentaLuis.cuenta.ficha,
+        }),
+      ),
+    );
+    const entradaLuis = textoAMensaje(await conTiempo(avisoParaAna, 2000));
+    equal(entradaLuis?.tipo, "entrarSala");
+    equal(entradaLuis?.origen, String(cuentaLuis.cuenta.usuarioId));
+    equal(textoAMensaje(await conTiempo(propiaLuis, 2000))?.origen, String(cuentaLuis.cuenta.usuarioId));
+    equal(textoAMensaje(await conTiempo(companeroDeLuis, 2000))?.origen, String(cuentaAna.cuenta.usuarioId));
+
+    const salida = textosLuis.tomar();
+    ana.close();
+    const avisoSalida = textoAMensaje(await conTiempo(salida, 2000));
+    equal(avisoSalida?.tipo, "salirSala");
+    equal(avisoSalida?.origen, String(cuentaAna.cuenta.usuarioId));
+    ok(persistencia.consultarUsuarioPorNombre("Ana") !== null);
+    ok(persistencia.consultarUsuarioPorNombre("Luis") !== null);
+  } finally {
+    for (const socket of sockets) {
+      socket.close();
+    }
+    await servidor.cerrar();
+    persistencia.cerrar();
+  }
+});

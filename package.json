@@ -2,14 +2,15 @@
   "name": "proyecto2metaverso-ucab-guayana",
   "version": "0.1.0",
   "private": true,
-  "description": "Metaverso UCAB Guayana. TypeScript estricto para shared, client y server, con chequeo de tipos y pruebas, sin implementar el servidor ni las salas.",
+  "description": "Metaverso UCAB Guayana. Registro de estudiantes, escenas de las dos salas y servidor HTTP con WebSocket en el mismo proceso.",
   "type": "module",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "comprobarTipos": "tsc --noEmit -p tsconfig.json",
-    "test": "tsc -p tsconfig.json --noEmit false --outDir dist && node --test --test-reporter=spec \"dist/**/*.test.js\""
+    "test": "tsc -p tsconfig.json --noEmit false --outDir dist && node --test --test-reporter=spec \"dist/**/*.test.js\"",
+    "servidor": "tsc -p tsconfig.json --noEmit false --outDir dist && node dist/server/src/servidor.js"
   },
   "devDependencies": {
     "typescript": "7.0.2"

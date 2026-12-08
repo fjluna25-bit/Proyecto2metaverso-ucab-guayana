@@ -2,7 +2,7 @@
 
 Metaverso del campus UCAB Guayana. Asignatura: Tópicos Especiales de Programación, NRC 15591.
 
-Esta configuración cubre `shared`, `client` y `server` con TypeScript estricto. No implementa el servidor ni las salas.
+Esta configuración cubre `shared`, `client` y `server` con TypeScript estricto. El servidor registra estudiantes, dibuja las dos salas asignadas y atiende HTTP y WebSocket en el mismo proceso.
 
 ## Requisitos
 
@@ -14,7 +14,7 @@ Hay una sola dependencia de desarrollo:
 
 - `typescript` 7.0.2, licencia Apache-2.0, gratuita. Sirve para comprobar tipos con `tsc --noEmit`. No forma parte del metaverso en ejecución.
 
-No se incorporaron Phaser, PixiJS, Express, SQLite ni un runner de pruebas. Esas piezas pertenecen a otras tareas. `@types/node` queda pendiente hasta que el servidor, o una prueba, importe APIs de Node. Mientras tanto `types` está vacío y el chequeo no arrastra tipos globales de más.
+No se incorporaron Phaser, PixiJS, Express, el paquete `ws` ni un runner de pruebas. HTTP sale de `node:http`. El WebSocket comparte ese proceso: el navegador pide el cambio de protocolo y el servidor contesta el apretón de manos. Las cuentas usan la persistencia SQLite de `server/src/persistencia.ts` (`node:sqlite`) y la contraseña solo se guarda como hash scrypt de `node:crypto`. Esas APIs vienen con Node.js 22.18 o superior, así que no suman paquetes ni licencias. `@types/node` no se instaló: SQLite está declarado en `server/src/nodeSqlite.d.ts` y el resto del servidor en `server/src/tiposNodo.d.ts`.
 
 ## Instalación
 
@@ -32,12 +32,18 @@ Comprobar los tipos de `shared`, `client` y `server`:
 npm run comprobarTipos
 ```
 
-Ejecutar las pruebas `*.test.ts` de esas tres carpetas:
+Compilar y ejecutar las pruebas:
 
 ```bash
 npm test
 ```
 
-Si todavía no hay archivos de prueba, el comando termina sin fallos. Los archivos nuevos que coincidan con el patrón se ejecutan solos.
+Levantar el campus en el puerto 8080:
 
-Los imports relativos usan la extensión `.js`. `NodeNext` es la resolución con la que Node y el navegador cargan los módulos, y el compilador no genera JavaScript: solo informa errores de tipos.
+```bash
+npm run servidor
+```
+
+`POST /registro` crea la cuenta en la tabla `usuarios` y el perfil inicial. El socket está en `/campus`. Las medidas de las salas viven en `shared/src/dimensionesSalas.ts` y el contrato de mensajes en `shared/src/contratoServidor.ts`.
+
+Los imports relativos usan la extensión `.js`. `NodeNext` es la resolución con la que el compilador revisa los tipos, y `npm test` emite el JavaScript en `dist` para ejecutarlo.

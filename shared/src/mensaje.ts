@@ -1,5 +1,7 @@
+// Nombra los avisos que circulan entre el cliente y el servidor del campus.
 export type NombreMensaje =
   | "entrarSala"
+  | "salirSala"
   | "mover"
   | "emote"
   | "chat"
@@ -8,9 +10,11 @@ export type NombreMensaje =
 type ListaQueCubreNombres<Lista extends readonly NombreMensaje[]> =
   Exclude<NombreMensaje, Lista[number]> extends never ? Lista : never;
 
+// Lista cerrada de esos avisos, para rechazar un texto que no pertenezca al campus.
 export const nombresMensaje: ListaQueCubreNombres<
   [
     "entrarSala",
+    "salirSala",
     "mover",
     "emote",
     "chat",
@@ -18,6 +22,7 @@ export const nombresMensaje: ListaQueCubreNombres<
   ]
 > = [
   "entrarSala",
+  "salirSala",
   "mover",
   "emote",
   "chat",
