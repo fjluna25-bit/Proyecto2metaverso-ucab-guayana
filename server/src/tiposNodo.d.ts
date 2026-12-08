@@ -62,6 +62,8 @@ declare module "node:crypto" {
 
   // Bytes aleatorios para la sal del hash y para la ficha de sesión.
   export function randomBytes(cantidad: number): Uint8Array<ArrayBufferLike>;
+  // Compara hashes sin revelar el primer byte diferente.
+  export function timingSafeEqual(a: Uint8Array<ArrayBufferLike>, b: Uint8Array<ArrayBufferLike>): boolean;
   // Deriva la clave con scrypt. El resultado no sirve para recuperar la contraseña.
   export function scryptSync(
     clave: string,

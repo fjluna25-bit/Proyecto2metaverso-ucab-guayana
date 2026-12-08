@@ -9,7 +9,7 @@
   },
   "scripts": {
     "comprobarTipos": "tsc --noEmit -p tsconfig.json",
-    "test": "tsc -p tsconfig.json --noEmit false --outDir dist && node --test --test-reporter=spec \"dist/**/*.test.js\"",
+    "test": "tsc -p tsconfig.json --noEmit false --outDir dist && node scripts/probar.mjs",
     "servidor": "tsc -p tsconfig.json --noEmit false --outDir dist && node dist/server/src/servidor.js"
   },
   "devDependencies": {
