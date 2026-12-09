@@ -21,6 +21,15 @@ function persistenciaCerrada(): RepositorioPersistencia {
     recuperarPerfil() {
       return null;
     },
+    registrarEntradaSala() {
+      throw new Error("no debia registrar actividad en una persistencia cerrada");
+    },
+    registrarSalidaSala() {
+      throw new Error("no debia cerrar actividad en una persistencia cerrada");
+    },
+    consultarActividadesPorUsuario() {
+      return [];
+    },
     cerrar() {
       return undefined;
     },

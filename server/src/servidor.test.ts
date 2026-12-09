@@ -33,6 +33,13 @@ function esperarApertura(socket: WebSocket): Promise<void> {
   });
 }
 
+// Espera el cierre remoto para comprobar que el servidor rechazo la conexion.
+function esperarCierre(socket: WebSocket): Promise<void> {
+  return new Promise((resolver) => {
+    socket.addEventListener("close", () => resolver(), { once: true });
+  });
+}
+
 // Encola los textos del socket para leerlos en el orden en que llegaron.
 function colaDeTextos(socket: WebSocket, incluirMovimiento = false): { tomar(): Promise<string> } {
   const pendientes: string[] = [];
@@ -219,6 +226,94 @@ test("sesión y movimiento se mantienen dentro de la sala autenticada", async ()
     const cierre = await fetch(`http://127.0.0.1:${puerto}${rutaCerrarSesion}`, { method: "POST", body: JSON.stringify({ ficha: cuentaSesion.ficha }) });
     equal(cierre.status, 200);
     equal((await fetch(`http://127.0.0.1:${puerto}${rutaCerrarSesion}`, { method: "POST", body: JSON.stringify({ ficha: cuentaSesion.ficha }) })).status, 401);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await servidor.cerrar();
+    persistencia.cerrar();
+  }
+});
+
+test("exige ficha valida y registra la duracion de permanencia en una sala", async () => {
+  const persistencia = abrirPersistencia(":memory:");
+  let monotono = 1000;
+  let instante = Date.parse("2026-12-08T12:00:00.000Z");
+  const servidor = crearServidor({
+    persistencia,
+    relojActividad: {
+      ahoraMonotono: () => monotono,
+      ahoraIso: () => new Date(instante).toISOString(),
+    },
+  });
+  const puerto = await servidor.escuchar(0);
+  const sockets: WebSocket[] = [];
+
+  try {
+    const alta = await pedirRegistro(puerto, { nombre: "Carla", clave: "claveSegura42" });
+    equal(alta.estado, 201);
+    const cuenta = JSON.parse(alta.texto) as {
+      cuenta: { usuarioId: number; ficha: string };
+    };
+    const usuarioId = cuenta.cuenta.usuarioId;
+
+    const sinFicha = new WebSocket(`ws://127.0.0.1:${puerto}${rutaSocket}`);
+    sockets.push(sinFicha);
+    await conTiempo(esperarApertura(sinFicha), 2000);
+    const cierreSinFicha = esperarCierre(sinFicha);
+    sinFicha.send(JSON.stringify(crearMensaje(
+      "entrarSala",
+      String(usuarioId),
+      "comunicacionSocial",
+      {},
+    )));
+    await conTiempo(cierreSinFicha, 2000);
+    equal(persistencia.consultarActividadesPorUsuario(usuarioId).length, 0);
+
+    const fichaInvalida = new WebSocket(`ws://127.0.0.1:${puerto}${rutaSocket}`);
+    sockets.push(fichaInvalida);
+    await conTiempo(esperarApertura(fichaInvalida), 2000);
+    const cierreFichaInvalida = esperarCierre(fichaInvalida);
+    fichaInvalida.send(JSON.stringify(crearMensaje(
+      "entrarSala",
+      String(usuarioId),
+      "comunicacionSocial",
+      { ficha: "ficha-inexistente" },
+    )));
+    await conTiempo(cierreFichaInvalida, 2000);
+    equal(persistencia.consultarActividadesPorUsuario(usuarioId).length, 0);
+
+    const valido = new WebSocket(`ws://127.0.0.1:${puerto}${rutaSocket}`);
+    sockets.push(valido);
+    await conTiempo(esperarApertura(valido), 2000);
+    const textos = colaDeTextos(valido);
+    const entrada = textos.tomar();
+    valido.send(JSON.stringify(crearMensaje(
+      "entrarSala",
+      String(usuarioId),
+      "comunicacionSocial",
+      { ficha: cuenta.cuenta.ficha },
+    )));
+    equal(textoAMensaje(await conTiempo(entrada, 2000))?.tipo, "entrarSala");
+
+    const abiertas = persistencia.consultarActividadesPorUsuario(usuarioId);
+    equal(abiertas.length, 1);
+    const registroAbierto = abiertas[0];
+    if (registroAbierto === undefined) throw new Error("No se registro la entrada a la sala.");
+    equal(registroAbierto.salidaEn, null);
+
+    monotono += 2750;
+    instante += 2750;
+    const cierreValido = esperarCierre(valido);
+    valido.close();
+    await conTiempo(cierreValido, 2000);
+
+    const actividades = persistencia.consultarActividadesPorUsuario(usuarioId);
+    equal(actividades.length, 1);
+    const registroFinal = actividades[0];
+    if (registroFinal === undefined) throw new Error("No se registro la salida de la sala.");
+    equal(registroFinal.salaId, "comunicacionSocial");
+    equal(registroFinal.duracionMs, 2750);
+    equal(registroFinal.entradaEn, "2026-12-08T12:00:00.000Z");
+    equal(registroFinal.salidaEn, "2026-12-08T12:00:02.750Z");
   } finally {
     for (const socket of sockets) socket.close();
     await servidor.cerrar();

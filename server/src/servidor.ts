@@ -19,6 +19,7 @@ import {
 } from "./persistencia.js";
 import { registrarUsuario } from "./registro.js";
 import { crearGestorSesiones } from "./sesion.js";
+import { crearGestorActividad, type RelojActividad } from "./actividad.js";
 import {
   entrarJugador,
   estadoVacio,
@@ -35,6 +36,7 @@ const limiteCuerpo = 4096;
 // Dependencias con las que se arma el proceso HTTP del campus.
 export interface OpcionesServidor {
   persistencia: RepositorioPersistencia;
+  relojActividad?: RelojActividad;
 }
 
 // Servidor ya creado, todavía sin puerto hasta que se le pide escuchar.
@@ -206,6 +208,8 @@ export function crearServidor(
 ): ServidorCampus {
   const sesiones =
     crearGestorSesiones(opciones.persistencia);
+  const actividad =
+    crearGestorActividad(opciones.persistencia, opciones.relojActividad);
 
   const conexiones =
     new Map<string, SocketTexto>();
@@ -231,6 +235,7 @@ export function crearServidor(
       const conexionId
       of resultado.conexionesACerrar
     ) {
+      actividad.registrarSalida(conexionId);
       const conexion =
         conexiones.get(conexionId);
 
@@ -272,6 +277,7 @@ export function crearServidor(
       return;
     }
 
+    actividad.registrarSalida(conexionId);
     conexiones.delete(conexionId);
     fichasConexion.delete(conexionId);
     posiciones.delete(conexionId);
@@ -455,6 +461,12 @@ if (
       anterior.jugadorId !==
         actual.jugadorId
     ) {
+      actividad.registrarSalida(conexionId);
+      actividad.registrarEntrada(
+        conexionId,
+        Number(sesion.usuarioId),
+        actual.salaId,
+      );
       posiciones.set(
         conexionId,
         {
@@ -878,6 +890,7 @@ if (
 
     // Cierra los sockets, limpia la presencia y suelta el puerto.
     cerrar(): Promise<void> {
+      actividad.cerrarTodas();
       for (
         const conexion
         of [

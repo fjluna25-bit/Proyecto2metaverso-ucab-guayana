@@ -58,6 +58,16 @@ export interface PerfilPersistido extends DatosPerfil {
   readonly actualizadoEn: string;
 }
 
+/** Registro persistido de entrada y salida de un estudiante en una sala. */
+export interface ActividadSalaPersistida {
+  readonly id: number;
+  readonly usuarioId: number;
+  readonly salaId: string;
+  readonly entradaEn: string;
+  readonly salidaEn: string | null;
+  readonly duracionMs: number | null;
+}
+
 /**
  * Define el contrato público de persistencia que el servidor y el módulo de
  * cuentas utilizan para administrar usuarios y perfiles.
@@ -68,6 +78,9 @@ export interface RepositorioPersistencia {
   consultarUsuarioPorId(usuarioId: number): UsuarioPersistido | null;
   guardarPerfil(usuarioId: number, perfil: DatosPerfil): PerfilPersistido;
   recuperarPerfil(usuarioId: number): PerfilPersistido | null;
+  registrarEntradaSala(usuarioId: number, salaId: string, entradaEn: string): number;
+  registrarSalidaSala(actividadId: number, salidaEn: string, duracionMs: number): ActividadSalaPersistida;
+  consultarActividadesPorUsuario(usuarioId: number): readonly ActividadSalaPersistida[];
   cerrar(): void;
 }
 
@@ -103,6 +116,22 @@ const sqlInicializacionTablas = `
     actualizado_en TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
   );
+  CREATE TABLE IF NOT EXISTS actividad_salas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER NOT NULL,
+    sala_id TEXT NOT NULL,
+    entrada_en TEXT NOT NULL,
+    salida_en TEXT,
+    duracion_ms INTEGER,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+    CHECK (duracion_ms IS NULL OR duracion_ms >= 0),
+    CHECK (
+      (salida_en IS NULL AND duracion_ms IS NULL) OR
+      (salida_en IS NOT NULL AND duracion_ms IS NOT NULL)
+    )
+  );
+  CREATE INDEX IF NOT EXISTS idx_actividad_salas_usuario_id
+    ON actividad_salas(usuario_id, id);
 `;
 
 /**
@@ -134,6 +163,20 @@ function mapearUsuario(fila: Record<string, unknown>): UsuarioPersistido {
     nombreUsuario: String(fila["nombre_usuario"]),
     claveHash: String(fila["clave_hash"]),
     creadoEn: String(fila["creado_en"]),
+  };
+}
+
+/** Convierte una fila SQLite en un registro de actividad tipado. */
+function mapearActividadSala(fila: Record<string, unknown>): ActividadSalaPersistida {
+  const salida = fila["salida_en"];
+  const duracion = fila["duracion_ms"];
+  return {
+    id: Number(fila["id"]),
+    usuarioId: Number(fila["usuario_id"]),
+    salaId: String(fila["sala_id"]),
+    entradaEn: String(fila["entrada_en"]),
+    salidaEn: salida === null || salida === undefined ? null : String(salida),
+    duracionMs: duracion === null || duracion === undefined ? null : Number(duracion),
   };
 }
 
@@ -169,6 +212,21 @@ export function abrirPersistencia(
   const buscarPerfilStmt = baseDatos.prepare(
     `SELECT usuario_id, avatar_json, inventario_json, monedas, puntajes_json, actualizado_en
      FROM perfiles WHERE usuario_id = ?`,
+  );
+  const insertarActividadSalaStmt = baseDatos.prepare(
+    "INSERT INTO actividad_salas (usuario_id, sala_id, entrada_en) VALUES (?, ?, ?)",
+  );
+  const finalizarActividadSalaStmt = baseDatos.prepare(
+    `UPDATE actividad_salas SET salida_en = ?, duracion_ms = ?
+     WHERE id = ? AND salida_en IS NULL`,
+  );
+  const buscarActividadSalaPorIdStmt = baseDatos.prepare(
+    `SELECT id, usuario_id, sala_id, entrada_en, salida_en, duracion_ms
+     FROM actividad_salas WHERE id = ?`,
+  );
+  const buscarActividadesUsuarioStmt = baseDatos.prepare(
+    `SELECT id, usuario_id, sala_id, entrada_en, salida_en, duracion_ms
+     FROM actividad_salas WHERE usuario_id = ? ORDER BY id`,
   );
 
   /**
@@ -263,12 +321,53 @@ export function abrirPersistencia(
     });
   }
 
+  /** Abre un tramo de actividad para un usuario y una sala existentes. */
+  function registrarEntradaSala(usuarioId: number, salaId: string, entradaEn: string): number {
+    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0 ||
+        !salaId.trim() || !Number.isFinite(Date.parse(entradaEn))) {
+      throw new Error("Los datos de entrada a la sala no son validos.");
+    }
+    const resultado = insertarActividadSalaStmt.run(usuarioId, salaId, entradaEn);
+    return Number(resultado.lastInsertRowid);
+  }
+
+  /** Finaliza una sola vez el tramo abierto y devuelve el registro actualizado. */
+  function registrarSalidaSala(
+    actividadId: number,
+    salidaEn: string,
+    duracionMs: number,
+  ): ActividadSalaPersistida {
+    if (!Number.isSafeInteger(actividadId) || actividadId <= 0 ||
+        !Number.isFinite(Date.parse(salidaEn)) ||
+        !Number.isSafeInteger(duracionMs) || duracionMs < 0) {
+      throw new Error("Los datos de salida de la actividad no son validos.");
+    }
+    const resultado = finalizarActividadSalaStmt.run(salidaEn, duracionMs, actividadId);
+    if (Number(resultado.changes) === 0) {
+      throw new Error("La actividad no existe o ya fue finalizada.");
+    }
+    const fila = buscarActividadSalaPorIdStmt.get(actividadId);
+    if (fila === undefined) throw new Error("No se pudo recuperar la actividad finalizada.");
+    return mapearActividadSala(fila);
+  }
+
+  /** Consulta unicamente la actividad del usuario solicitado. */
+  function consultarActividadesPorUsuario(usuarioId: number): readonly ActividadSalaPersistida[] {
+    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
+      throw new Error("El identificador del usuario no es valido.");
+    }
+    return buscarActividadesUsuarioStmt.all(usuarioId).map(mapearActividadSala);
+  }
+
   return {
     crearUsuario,
     consultarUsuarioPorNombre,
     consultarUsuarioPorId,
     guardarPerfil,
     recuperarPerfil,
+    registrarEntradaSala,
+    registrarSalidaSala,
+    consultarActividadesPorUsuario,
     cerrar: () => baseDatos.close(),
   };
 }

@@ -24,6 +24,7 @@ declare module "node:sqlite" {
    */
   export interface StatementSync {
     get(...parametros: readonly ValorSql[]): Record<string, unknown> | undefined;
+    all(...parametros: readonly ValorSql[]): Record<string, unknown>[];
     run(...parametros: readonly ValorSql[]): ResultadoEjecucionSql;
   }
 
