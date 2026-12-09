@@ -2,24 +2,166 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
   <title>Metaverso UCAB Guayana</title>
 </head>
+
 <body>
   <main>
     <h1>Metaverso UCAB Guayana</h1>
-    <p>Selecciona una zona del campus.</p>
 
-    <canvas
-      id="mapaCampus"
-      width="960"
-      height="640"
-      style="width: min(96vw, 960px); height: auto; border: 1px solid #30465a;"
-    ></canvas>
+    <section id="panelAcceso">
+      <h2>Acceso</h2>
 
-    <p id="estadoSeleccion">Ninguna sala seleccionada.</p>
+      <div>
+        <form id="formRegistro">
+          <h3>Registro</h3>
+
+          <label for="registroNombre">
+            Usuario
+          </label>
+          <input
+            id="registroNombre"
+            name="nombre"
+            type="text"
+            autocomplete="username"
+            required
+          >
+
+          <label for="registroClave">
+            Contraseña
+          </label>
+          <input
+            id="registroClave"
+            name="clave"
+            type="password"
+            autocomplete="new-password"
+            required
+          >
+
+          <button type="submit">
+            Crear cuenta
+          </button>
+        </form>
+
+        <form id="formSesion">
+          <h3>Inicio de sesión</h3>
+
+          <label for="sesionNombre">
+            Usuario
+          </label>
+          <input
+            id="sesionNombre"
+            name="nombre"
+            type="text"
+            autocomplete="username"
+            required
+          >
+
+          <label for="sesionClave">
+            Contraseña
+          </label>
+          <input
+            id="sesionClave"
+            name="clave"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
+
+          <button type="submit">
+            Iniciar sesión
+          </button>
+        </form>
+      </div>
+
+      <p id="usuarioActual">
+        Sin sesión iniciada.
+      </p>
+
+      <p
+        id="estadoAcceso"
+        aria-live="polite"
+      ></p>
+
+      <button
+        id="cerrarSesion"
+        type="button"
+        disabled
+      >
+        Cerrar sesión
+      </button>
+    </section>
+
+    <hr>
+
+    <section id="vistaMapa">
+      <h2>Campus</h2>
+
+      <p>
+        Selecciona una zona del campus.
+      </p>
+
+      <canvas
+        id="mapaCampus"
+        width="960"
+        height="640"
+        style="
+          width: min(96vw, 960px);
+          height: auto;
+          border: 1px solid #30465a;
+        "
+      ></canvas>
+
+      <p
+        id="estadoSeleccion"
+        aria-live="polite"
+      >
+        Ninguna sala seleccionada.
+      </p>
+    </section>
+
+    <section
+      id="vistaSala"
+      hidden
+    >
+      <h2 id="tituloSala">
+        Sala
+      </h2>
+
+      <canvas
+        id="salaCampus"
+        width="960"
+        height="540"
+        style="
+          width: min(96vw, 960px);
+          height: auto;
+          border: 1px solid #30465a;
+        "
+      ></canvas>
+
+      <p
+        id="estadoSala"
+        aria-live="polite"
+      >
+        Selecciona un punto para mover el avatar.
+      </p>
+
+      <button
+        id="volverMapa"
+        type="button"
+      >
+        Volver al mapa
+      </button>
+    </section>
   </main>
 
-  <script type="module" src="../dist/client/src/main.js"></script>
+  <script
+    type="module"
+    src="../dist/client/src/main.js"
+  ></script>
 </body>
 </html>

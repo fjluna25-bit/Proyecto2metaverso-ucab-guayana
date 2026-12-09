@@ -17,10 +17,14 @@ declare module "node:http" {
   }
 
   // Respuesta HTTP del registro y de la ruta que confirma que el campus sigue en pie.
-  export interface ServerResponse {
-    writeHead(estado: number, encabezados: Record<string, string>): void;
-    end(cuerpo?: string): void;
-  }
+ export interface ServerResponse {
+  setHeader(nombre: string, valor: string): void;
+  writeHead(
+    estado: number,
+    encabezados?: Record<string, string>,
+  ): void;
+  end(cuerpo?: string): void;
+}
 
   // Canal que queda abierto cuando el jugador pasa de HTTP al socket de la sala.
   export interface SocketCrudo {

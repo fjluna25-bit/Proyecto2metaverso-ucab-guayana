@@ -7,9 +7,30 @@ import {
 import { dibujarMapa } from "./dibujarMapa.js";
 import { elegirSala } from "./elegirSala.js";
 import type { PuntoMapa } from "./elegirSala.js";
+import {
+  iniciarInterfazAcceso,
+  type ControlAcceso,
+} from "./interfazAcceso.js";
+import {
+  avanzarSalaLocal,
+  avatarEnDestino,
+  buscarEscenaSala,
+  crearEstadoSalaLocal,
+  dibujarSalaLocal,
+  establecerDestinoSala,
+  obtenerDestinoSalaDesdeEvento,
+  type EstadoSalaLocal,
+} from "./salaCliente.js";
 import { listarZonas } from "./zonasMapa.js";
+import type { Punto } from "../../shared/src/movimiento.js";
+import {
+  conectarSala,
+  type ControlMultijugador,
+} from "./clienteMultijugador.js";
 
-/** Describe la posición y el tamaño visible del canvas dentro del navegador. */
+/**
+ * Describe la posición y el tamaño visible del canvas dentro del navegador.
+ */
 export interface RectanguloCanvasVisible {
   readonly left: number;
   readonly top: number;
@@ -17,10 +38,14 @@ export interface RectanguloCanvasVisible {
   readonly height: number;
 }
 
-/** Conserva el destino seleccionado para una futura conexión a una sala jugable. */
+/**
+ * Conserva el destino seleccionado para una futura conexión a una sala jugable.
+ */
 let destinoSala: IdSala | null = null;
 
-/** Convierte un clic visible del navegador a las coordenadas internas del mapa. */
+/**
+ * Convierte un clic visible del navegador a las coordenadas internas del mapa.
+ */
 export function convertirPuntoVisibleAMapa(
   clientX: number,
   clientY: number,
@@ -37,8 +62,12 @@ export function convertirPuntoVisibleAMapa(
   };
 }
 
-/** Localiza la zona del campus asociada a un punto para preparar el aviso visual. */
-function buscarZonaEnPunto(punto: PuntoMapa) {
+/**
+ * Localiza la zona del campus asociada a un punto para preparar el aviso visual.
+ */
+function buscarZonaEnPunto(
+  punto: PuntoMapa,
+) {
   return listarZonas().find(
     (zona) =>
       punto.x >= zona.x &&
@@ -48,54 +77,99 @@ function buscarZonaEnPunto(punto: PuntoMapa) {
   );
 }
 
-/** Redibuja el mapa para retirar cualquier aviso mostrado por una selección anterior. */
+/**
+ * Redibuja el mapa para retirar cualquier aviso mostrado por una selección anterior.
+ */
 function restaurarMapa(
   contexto: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
 ): void {
-  contexto.clearRect(0, 0, canvas.width, canvas.height);
+  contexto.clearRect(
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+
   dibujarMapa(contexto);
 }
 
-/** Procesa un clic del usuario y conecta selección, aviso y destino de sala. */
+/**
+ * Procesa un clic del usuario y conecta selección, aviso y destino de sala.
+ */
 function procesarClicMapa(
   evento: MouseEvent,
   canvas: HTMLCanvasElement,
   contexto: CanvasRenderingContext2D,
   estado: HTMLElement,
+  alSeleccionarSala?: (
+    salaId: IdSala,
+  ) => boolean,
 ): void {
-  const rectangulo = canvas.getBoundingClientRect();
+  const rectangulo =
+    canvas.getBoundingClientRect();
 
-  const punto = convertirPuntoVisibleAMapa(
-    evento.clientX,
-    evento.clientY,
-    rectangulo,
-    canvas.width,
-    canvas.height,
+  const punto =
+    convertirPuntoVisibleAMapa(
+      evento.clientX,
+      evento.clientY,
+      rectangulo,
+      canvas.width,
+      canvas.height,
+    );
+
+  const resultado =
+    elegirSala(punto);
+
+  restaurarMapa(
+    contexto,
+    canvas,
   );
 
-  const resultado = elegirSala(punto);
+  if (
+    resultado.tipo === "entrar"
+  ) {
+    const entradaPermitida =
+      alSeleccionarSala === undefined ||
+      alSeleccionarSala(
+        resultado.salaId,
+      );
 
-  restaurarMapa(contexto, canvas);
+    if (!entradaPermitida) {
+      estado.textContent =
+        "Debes iniciar sesión para entrar a una sala.";
+      return;
+    }
 
-  if (resultado.tipo === "entrar") {
-    destinoSala = resultado.salaId;
-    estado.textContent = `Destino preparado: ${resultado.salaId}`;
-    estado.dataset.salaId = resultado.salaId;
+    destinoSala =
+      resultado.salaId;
+
+    estado.textContent =
+      `Destino preparado: ${resultado.salaId}`;
+
+    estado.dataset.salaId =
+      resultado.salaId;
+
     return;
   }
 
-  const zona = buscarZonaEnPunto(punto);
+  const zona =
+    buscarZonaEnPunto(punto);
 
   if (zona === undefined) {
-    estado.textContent = "Punto fuera de las zonas del campus.";
+    estado.textContent =
+      "Punto fuera de las zonas del campus.";
+
     return;
   }
 
-  const sala = buscarSalaPorId(zona.id);
+  const sala =
+    buscarSalaPorId(zona.id);
 
   if (sala === undefined) {
-    estado.textContent = "Zona no registrada.";
+    estado.textContent =
+      "Zona no registrada.";
+
     return;
   }
 
@@ -108,19 +182,37 @@ function procesarClicMapa(
     },
   );
 
-  estado.textContent = `En construcción: ${sala.nombre}`;
+  estado.textContent =
+    `En construcción: ${sala.nombre}`;
 }
 
-/** Inicializa el canvas, dibuja el campus y conecta la interacción de selección. */
-export function iniciarMapa(): void {
-  const canvas = document.querySelector<HTMLCanvasElement>("#mapaCampus");
-  const estado = document.querySelector<HTMLElement>("#estadoSeleccion");
+/**
+ * Inicializa el canvas del mapa y permite integrar una acción al elegir una sala.
+ */
+export function iniciarMapa(
+  alSeleccionarSala?: (
+    salaId: IdSala,
+  ) => boolean,
+): void {
+  const canvas =
+    document.querySelector<HTMLCanvasElement>(
+      "#mapaCampus",
+    );
 
-  if (canvas === null || estado === null) {
+  const estado =
+    document.querySelector<HTMLElement>(
+      "#estadoSeleccion",
+    );
+
+  if (
+    canvas === null ||
+    estado === null
+  ) {
     return;
   }
 
-  const contexto = canvas.getContext("2d");
+  const contexto =
+    canvas.getContext("2d");
 
   if (contexto === null) {
     return;
@@ -128,20 +220,422 @@ export function iniciarMapa(): void {
 
   dibujarMapa(contexto);
 
-  canvas.addEventListener("click", (evento) => {
-    procesarClicMapa(evento, canvas, contexto, estado);
-  });
+  canvas.addEventListener(
+    "click",
+    (evento) => {
+      procesarClicMapa(
+        evento,
+        canvas,
+        contexto,
+        estado,
+        alSeleccionarSala,
+      );
+    },
+  );
 }
 
-/** Devuelve el destino actual sin permitir modificarlo desde fuera del módulo. */
-export function obtenerDestinoSala(): IdSala | null {
+/**
+ * Devuelve el destino actual sin permitir modificarlo desde fuera del módulo.
+ */
+export function obtenerDestinoSala():
+  IdSala | null {
   return destinoSala;
 }
 
-/** Arranca automáticamente el mapa únicamente cuando el módulo se ejecuta en navegador. */
-function iniciarEnNavegador(): void {
-  if (typeof document !== "undefined") {
-    iniciarMapa();
+/**
+ * Busca un elemento obligatorio de la interfaz integrada del cliente.
+ */
+function obtenerElemento<
+  T extends Element,
+>(
+  selector: string,
+): T {
+  const elemento =
+    document.querySelector<T>(
+      selector,
+    );
+
+  if (elemento === null) {
+    throw new Error(
+      `No se encontró ${selector}.`,
+    );
+  }
+
+  return elemento;
+}
+
+/**
+ * Inicia el cliente completo con acceso, mapa, escenas y movimiento del avatar.
+ */
+export function iniciarAplicacion():
+  void {
+  const vistaMapa =
+    obtenerElemento<HTMLElement>(
+      "#vistaMapa",
+    );
+
+  const vistaSala =
+    obtenerElemento<HTMLElement>(
+      "#vistaSala",
+    );
+
+  const canvasSala =
+    obtenerElemento<HTMLCanvasElement>(
+      "#salaCampus",
+    );
+
+  const tituloSala =
+    obtenerElemento<HTMLElement>(
+      "#tituloSala",
+    );
+
+  const estadoSala =
+    obtenerElemento<HTMLElement>(
+      "#estadoSala",
+    );
+
+  const estadoSeleccion =
+    obtenerElemento<HTMLElement>(
+      "#estadoSeleccion",
+    );
+
+  const botonVolver =
+    obtenerElemento<HTMLButtonElement>(
+      "#volverMapa",
+    );
+
+  const contextoSala =
+  canvasSala.getContext("2d");
+
+if (contextoSala === null) {
+  return;
+}
+
+const contextoSalaActivo: CanvasRenderingContext2D =
+  contextoSala;
+
+  let estadoSalaActual:
+    EstadoSalaLocal | null = null;
+
+  let animacionActual:
+    number | null = null;
+
+  let controlAcceso:
+    ControlAcceso | null = null;
+
+  let conexionMultijugador:
+    ControlMultijugador | null = null;
+
+  let posicionesRemotas:
+    Readonly<Record<string, Punto>> = {};
+
+  let jugadorLocalId: string | null = null;
+  let generacionConexion = 0;
+
+  /**
+   * Detiene cualquier animación activa del avatar.
+   */
+  function detenerAnimacion():
+    void {
+    if (
+      animacionActual !== null
+    ) {
+      cancelAnimationFrame(
+        animacionActual,
+      );
+
+      animacionActual = null;
+    }
+  }
+
+  function redibujarSalaActual(): void {
+    if (estadoSalaActual === null) return;
+
+    dibujarSalaLocal(
+      contextoSalaActivo,
+      estadoSalaActual,
+      posicionesRemotas,
+      jugadorLocalId ?? undefined,
+    );
+  }
+
+  function cerrarConexionMultijugador(): void {
+    generacionConexion += 1;
+
+    const conexion = conexionMultijugador;
+    conexionMultijugador = null;
+    conexion?.cerrar();
+
+    posicionesRemotas = {};
+    jugadorLocalId = null;
+  }
+
+  /**
+   * Devuelve al estudiante al mapa y limpia el estado de la sala actual.
+   */
+  function volverAlMapa():
+    void {
+    detenerAnimacion();
+    cerrarConexionMultijugador();
+
+    estadoSalaActual = null;
+    destinoSala = null;
+
+    delete estadoSeleccion.dataset
+      .salaId;
+
+    vistaSala.hidden = true;
+    vistaMapa.hidden = false;
+
+    estadoSeleccion.textContent =
+      "Selecciona una zona del campus.";
+  }
+
+  /**
+   * Avanza el avatar cuadro a cuadro hasta alcanzar el destino seleccionado.
+   */
+  function animarAvatar():
+    void {
+    if (
+      estadoSalaActual === null
+    ) {
+      animacionActual = null;
+      return;
+    }
+
+    estadoSalaActual =
+      avanzarSalaLocal(
+        estadoSalaActual,
+      );
+
+    const alcanzado = avatarEnDestino(estadoSalaActual);
+    conexionMultijugador?.enviarPosicion(
+      estadoSalaActual.posicion,
+      alcanzado,
+    );
+    redibujarSalaActual();
+
+    if (alcanzado) {
+      animacionActual = null;
+
+      estadoSala.textContent =
+        "Destino alcanzado.";
+
+      return;
+    }
+
+    animacionActual =
+      requestAnimationFrame(
+        animarAvatar,
+      );
+  }
+
+  /**
+   * Abre una de las dos escenas asignadas después de comprobar la sesión.
+   */
+  function abrirSala(
+    salaId: IdSala,
+  ): boolean {
+    if (
+      controlAcceso === null
+    ) {
+      return false;
+    }
+
+    let sesion: ReturnType<ControlAcceso["exigirSesionActual"]>;
+
+    try {
+      sesion = controlAcceso.exigirSesionActual();
+    } catch {
+      return false;
+    }
+
+    const escena =
+      buscarEscenaSala(
+        salaId,
+      );
+
+    if (escena === null) {
+      return false;
+    }
+
+    detenerAnimacion();
+    cerrarConexionMultijugador();
+
+    const generacionActual = generacionConexion;
+    jugadorLocalId = String(sesion.usuarioId);
+
+    const estadoInicial = crearEstadoSalaLocal(salaId);
+    const columnaSpawn = sesion.usuarioId % 4;
+    const filaSpawn = Math.floor(sesion.usuarioId / 4) % 4;
+    const posicionInicial: Punto = {
+      x: Math.max(
+        14,
+        Math.min(
+          escena.ancho - 14,
+          escena.ancho / 2 + (columnaSpawn - 1.5) * 28,
+        ),
+      ),
+      y: Math.max(
+        14,
+        Math.min(
+          escena.alto - 14,
+          escena.alto / 2 + (filaSpawn - 1.5) * 28,
+        ),
+      ),
+    };
+
+    estadoSalaActual = {
+      ...estadoInicial,
+      posicion: posicionInicial,
+      destino: posicionInicial,
+    };
+
+    canvasSala.width =
+      escena.ancho;
+
+    canvasSala.height =
+      escena.alto;
+
+    tituloSala.textContent =
+      escena.nombre;
+
+    estadoSala.textContent =
+      "Haz clic dentro de la sala para mover el avatar.";
+
+    vistaMapa.hidden = true;
+    vistaSala.hidden = false;
+
+    redibujarSalaActual();
+    estadoSala.textContent = "Conectando al servidor multijugador...";
+
+    try {
+      conexionMultijugador = conectarSala(
+        sesion,
+        salaId,
+        () => estadoSalaActual?.posicion ?? posicionInicial,
+        (posiciones) => {
+          if (
+            generacionActual !== generacionConexion ||
+            estadoSalaActual?.salaId !== salaId
+          ) {
+            return;
+          }
+
+          posicionesRemotas = posiciones;
+          redibujarSalaActual();
+        },
+        (mensaje) => {
+          if (
+            generacionActual !== generacionConexion ||
+            estadoSalaActual?.salaId !== salaId
+          ) {
+            return;
+          }
+
+          estadoSala.textContent = mensaje;
+        },
+      );
+    } catch {
+      estadoSala.textContent =
+        "No se pudo iniciar la conexion multijugador.";
+    }
+
+    return true;
+  }
+
+  /**
+   * Convierte el clic dentro de una sala en un nuevo destino del avatar.
+   */
+  function procesarClicSala(
+    evento: MouseEvent,
+  ): void {
+    if (
+      estadoSalaActual === null
+    ) {
+      return;
+    }
+
+    if (
+      controlAcceso === null
+    ) {
+      volverAlMapa();
+      return;
+    }
+
+    try {
+      controlAcceso
+        .exigirSesionActual();
+    } catch {
+      estadoSala.textContent =
+        "La sesión ya no es válida.";
+
+      volverAlMapa();
+      return;
+    }
+
+    const destino =
+      obtenerDestinoSalaDesdeEvento(
+        evento,
+        canvasSala,
+      );
+
+    estadoSalaActual =
+      establecerDestinoSala(
+        estadoSalaActual,
+        destino,
+      );
+
+    estadoSala.textContent =
+      "Moviendo avatar...";
+
+    if (
+      animacionActual === null
+    ) {
+      animacionActual =
+        requestAnimationFrame(
+          animarAvatar,
+        );
+    }
+  }
+
+  canvasSala.addEventListener(
+    "click",
+    procesarClicSala,
+  );
+
+  botonVolver.addEventListener(
+    "click",
+    volverAlMapa,
+  );
+
+  controlAcceso =
+    iniciarInterfazAcceso(
+      (sesion) => {
+        if (
+          sesion === null &&
+          estadoSalaActual !== null
+        ) {
+          volverAlMapa();
+        }
+      },
+    );
+
+  iniciarMapa(
+    abrirSala,
+  );
+}
+
+/**
+ * Arranca automáticamente el cliente completo únicamente dentro del navegador.
+ */
+function iniciarEnNavegador():
+  void {
+  if (
+    typeof document !==
+    "undefined"
+  ) {
+    iniciarAplicacion();
   }
 }
 
