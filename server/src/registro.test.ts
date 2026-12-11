@@ -21,6 +21,12 @@ function persistenciaCerrada(): RepositorioPersistencia {
     recuperarPerfil() {
       return null;
     },
+    guardarApariencia() {
+      throw new Error("no debia guardar la apariencia");
+    },
+    recuperarApariencia() {
+      return { ok: false, error: "perfilInexistente" };
+    },
     registrarEntradaSala() {
       throw new Error("no debia registrar actividad en una persistencia cerrada");
     },

@@ -1,15 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
+import {
+  aparienciaInicial,
+  validarApariencia,
+  type AparienciaAvatar,
+  type ResultadoApariencia,
+} from "../../shared/src/apariencia.js";
 
-/**
- * Define los colores y accesorios visuales del avatar del estudiante dentro
- * del campus virtual para conservar su apariencia entre sesiones.
- */
-export interface AspectoAvatar {
-  readonly colorPiel: string;
-  readonly colorCamisa: string;
-  readonly colorPantalon: string;
-  readonly accesorio: string;
-}
+export type { AparienciaAvatar, ResultadoApariencia };
 
 /**
  * Representa un objeto obtenido o desbloqueado por el jugador en las salas
@@ -32,7 +29,7 @@ export type RegistroPuntajes = Readonly<Record<string, number>>;
  * puntajes) que se guarda y recupera desde la base de datos SQLite.
  */
 export interface DatosPerfil {
-  readonly avatar: AspectoAvatar;
+  readonly avatar: AparienciaAvatar;
   readonly inventario: readonly ItemInventario[];
   readonly monedas: number;
   readonly puntajes: RegistroPuntajes;
@@ -78,22 +75,13 @@ export interface RepositorioPersistencia {
   consultarUsuarioPorId(usuarioId: number): UsuarioPersistido | null;
   guardarPerfil(usuarioId: number, perfil: DatosPerfil): PerfilPersistido;
   recuperarPerfil(usuarioId: number): PerfilPersistido | null;
+  guardarApariencia(usuarioId: number, entrada: unknown): ResultadoApariencia;
+  recuperarApariencia(usuarioId: number): ResultadoApariencia;
   registrarEntradaSala(usuarioId: number, salaId: string, entradaEn: string): number;
   registrarSalidaSala(actividadId: number, salidaEn: string, duracionMs: number): ActividadSalaPersistida;
   consultarActividadesPorUsuario(usuarioId: number): readonly ActividadSalaPersistida[];
   cerrar(): void;
 }
-
-/**
- * Establece la apariencia predeterminada asignada a todo avatar nuevo al
- * registrarse en el metaverso antes de personalizar su vestimenta.
- */
-const avatarInicial: AspectoAvatar = {
-  colorPiel: "#f1c27d",
-  colorCamisa: "#1d4ed8",
-  colorPantalon: "#1e293b",
-  accesorio: "ninguno",
-};
 
 /**
  * Contiene las sentencias SQL con columnas en snake_case que inicializan
@@ -213,6 +201,14 @@ export function abrirPersistencia(
     `SELECT usuario_id, avatar_json, inventario_json, monedas, puntajes_json, actualizado_en
      FROM perfiles WHERE usuario_id = ?`,
   );
+  const actualizarAparienciaStmt = baseDatos.prepare(
+    `UPDATE perfiles
+     SET avatar_json = ?, actualizado_en = CURRENT_TIMESTAMP
+     WHERE usuario_id = ?`,
+  );
+  const buscarAparienciaStmt = baseDatos.prepare(
+    "SELECT avatar_json FROM perfiles WHERE usuario_id = ?",
+  );
   const insertarActividadSalaStmt = baseDatos.prepare(
     "INSERT INTO actividad_salas (usuario_id, sala_id, entrada_en) VALUES (?, ?, ?)",
   );
@@ -256,7 +252,7 @@ export function abrirPersistencia(
     if (fila === undefined) return null;
     return {
       usuarioId: Number(fila["usuario_id"]),
-      avatar: JSON.parse(String(fila["avatar_json"])) as AspectoAvatar,
+      avatar: JSON.parse(String(fila["avatar_json"])) as AparienciaAvatar,
       inventario: JSON.parse(String(fila["inventario_json"])) as ItemInventario[],
       monedas: Number(fila["monedas"]),
       puntajes: JSON.parse(String(fila["puntajes_json"])) as RegistroPuntajes,
@@ -281,7 +277,7 @@ export function abrirPersistencia(
       const nuevoId = Number(resultado.lastInsertRowid);
       insertarPerfilStmt.run(
         nuevoId,
-        JSON.stringify(avatarInicial),
+        JSON.stringify(aparienciaInicial),
         JSON.stringify([]),
         0,
         JSON.stringify({}),
@@ -319,6 +315,47 @@ export function abrirPersistencia(
       }
       return perfilActualizado;
     });
+  }
+
+  /**
+   * Sustituye solo el color, la ropa y el accesorio de un perfil ya creado.
+   * Inventario, monedas y puntajes no entran en esta escritura.
+   */
+  function guardarApariencia(usuarioId: number, entrada: unknown): ResultadoApariencia {
+    const validada = validarApariencia(entrada);
+    if (!validada.ok) return validada;
+    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
+      return { ok: false, error: "perfilInexistente" };
+    }
+    const resultado = actualizarAparienciaStmt.run(
+      JSON.stringify(validada.apariencia),
+      usuarioId,
+    );
+    if (Number(resultado.changes) === 0) {
+      return { ok: false, error: "perfilInexistente" };
+    }
+    return validada;
+  }
+
+  /**
+   * Lee la apariencia guardada en el perfil y la vuelve a validar, sin abrir
+   * el inventario, las monedas ni los puntajes.
+   */
+  function recuperarApariencia(usuarioId: number): ResultadoApariencia {
+    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
+      return { ok: false, error: "perfilInexistente" };
+    }
+    const fila = buscarAparienciaStmt.get(usuarioId);
+    if (fila === undefined) {
+      return { ok: false, error: "perfilInexistente" };
+    }
+    let parseado: unknown;
+    try {
+      parseado = JSON.parse(String(fila["avatar_json"]));
+    } catch {
+      return { ok: false, error: "aparienciaInvalida" };
+    }
+    return validarApariencia(parseado);
   }
 
   /** Abre un tramo de actividad para un usuario y una sala existentes. */
@@ -365,6 +402,8 @@ export function abrirPersistencia(
     consultarUsuarioPorId,
     guardarPerfil,
     recuperarPerfil,
+    guardarApariencia,
+    recuperarApariencia,
     registrarEntradaSala,
     registrarSalidaSala,
     consultarActividadesPorUsuario,
