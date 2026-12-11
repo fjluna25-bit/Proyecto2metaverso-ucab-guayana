@@ -60,6 +60,8 @@ export interface ItemInventario {
 
 // Ruta protegida que entrega el perfil de la sesión presentada.
 export const rutaPerfil = "/perfil";
+// Ruta protegida que guarda color, ropa y accesorio del perfil activo.
+export const rutaApariencia = "/apariencia";
 
 // Aviso de que un estudiante apareció en la sala.
 export interface CargaEntradaJugador {

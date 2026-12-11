@@ -14,37 +14,109 @@ import {
 } from "./movimiento.js";
 
 /**
- * Conserva el estado inmutable del avatar dentro de una sala jugable.
+- Describe el habitante interactivo colocado en una sala jugable del campus.
+ */
+export interface NpcSala {
+  readonly id: string;
+  readonly nombre: string;
+  readonly posicion: Punto;
+  readonly dialogos: readonly string[];
+  readonly indiceDialogo: number;
+  readonly dialogoVisible: boolean;
+  readonly dentroDeRango: boolean;
+}
+
+/**
+- Conserva el estado inmutable del avatar y del NPC dentro de una sala jugable.
  */
 export interface EstadoSalaLocal {
   readonly salaId: IdSala;
   readonly posicion: Punto;
   readonly destino: Punto;
+  readonly npc: NpcSala;
 }
 
 /**
- * Define cuántos píxeles avanza el avatar en cada actualización visual.
+- Define cuántos píxeles avanza el avatar en cada actualización visual.
  */
 const avanceAvatar = 6;
 
 /**
- * Define el radio visible del avatar local sobre Canvas 2D.
+- Define el radio visible del avatar local sobre Canvas 2D.
  */
 const radioAvatar = 14;
 
 /**
- * Define el color principal utilizado para distinguir al jugador local.
+- Define el radio visible del NPC en Canvas 2D.
+ */
+const radioNpc = 15;
+
+/**
+- Define la distancia en píxeles para activar el diálogo al hacer clic sobre el NPC.
+ */
+const radioClicNpc = 28;
+
+/**
+- Define la distancia en píxeles para mostrar saludo al pasar cerca sin detener el paso.
+ */
+const rangoProximidadNpc = 58;
+
+/**
+- Define el color principal utilizado para distinguir al jugador local.
  */
 const colorAvatar = "#2563eb";
+
+/**
+- Define el color utilizado para distinguir a jugadores remotos en sala.
+ */
 const colorAvatarRemoto = "#dc2626";
 
 /**
- * Define el borde del avatar para mantener contraste con las escenas.
+- Define el borde del avatar y del NPC para mantener contraste con las escenas.
  */
 const bordeAvatar = "#ffffff";
 
 /**
- * Localiza la escena correspondiente a una de las dos salas habilitadas.
+- Define el NPC inicial de la Escuela de Comunicación Social fuera del punto de aparición.
+ */
+const npcComunicacionSocial: NpcSala = {
+  id: "npc-valeria",
+  nombre: "Profa. Valeria",
+  posicion: { x: 230, y: 150 },
+  dialogos: [
+    "Bienvenida a Comunicación Social. Haz clic en cualquier punto para caminar.",
+    "Aquí preparamos crónicas sobre sostenibilidad en la UCAB Guayana.",
+  ],
+  indiceDialogo: 0,
+  dialogoVisible: false,
+  dentroDeRango: false,
+};
+
+/**
+- Define el NPC inicial de la Casa del Estudiante fuera del punto de aparición.
+ */
+const npcCasaEstudiante: NpcSala = {
+  id: "npc-mateo",
+  nombre: "Mateo",
+  posicion: { x: 220, y: 118 },
+  dialogos: [
+    "Hola, estás en la Casa del Estudiante. Puedes seguir caminando libremente.",
+    "Pronto abriremos el reto de consumo responsable junto a la barra.",
+  ],
+  indiceDialogo: 0,
+  dialogoVisible: false,
+  dentroDeRango: false,
+};
+
+/**
+- Calcula la distancia euclidiana entre dos puntos de la sala.
+ */
+function distanciaEntrePuntos(origen: Punto, destino: Punto): number {
+  return Math.hypot(destino.x - origen.x, destino.y - origen.y);
+}
+
+/**
+- Localiza la escena correspondiente a una de las dos salas habilitadas.
  */
 export function buscarEscenaSala(
   salaId: IdSala,
@@ -61,7 +133,7 @@ export function buscarEscenaSala(
 }
 
 /**
- * Comprueba si una zona dispone de una escena jugable implementada.
+- Comprueba si una zona dispone de una escena jugable implementada.
  */
 export function salaTieneEscena(
   salaId: IdSala,
@@ -70,7 +142,7 @@ export function salaTieneEscena(
 }
 
 /**
- * Crea el estado inicial del jugador en el centro de la sala seleccionada.
+- Crea el estado inicial del jugador y del NPC en el centro de la sala seleccionada.
  */
 export function crearEstadoSalaLocal(
   salaId: IdSala,
@@ -84,48 +156,80 @@ export function crearEstadoSalaLocal(
     y: altoSala / 2,
   };
 
+  const npcInicial =
+    salaId === "comunicacionSocial"
+      ? npcComunicacionSocial
+      : npcCasaEstudiante;
+
   return {
     salaId,
     posicion: posicionInicial,
     destino: posicionInicial,
+    npc: npcInicial,
   };
 }
 
 /**
- * Reemplaza únicamente el destino del avatar sin modificar el estado anterior.
+- Reemplaza el destino del avatar y activa el diálogo si el clic fue sobre el NPC, sin impedir caminar.
  */
 export function establecerDestinoSala(
   estado: EstadoSalaLocal,
   destino: Punto,
 ): EstadoSalaLocal {
+  const clicEnNpc =
+    distanciaEntrePuntos(estado.npc.posicion, destino) <= radioClicNpc;
+
+  const siguienteIndice =
+    clicEnNpc && estado.npc.dialogoVisible
+      ? (estado.npc.indiceDialogo + 1) % estado.npc.dialogos.length
+      : estado.npc.indiceDialogo;
+
   return {
     ...estado,
     destino: {
       x: destino.x,
       y: destino.y,
     },
+    npc: clicEnNpc
+      ? {
+          ...estado.npc,
+          indiceDialogo: siguienteIndice,
+          dialogoVisible: true,
+        }
+      : estado.npc,
   };
 }
 
 /**
- * Calcula la siguiente posición local utilizando la lógica compartida
- * de movimiento sin modificar el origen ni rebasar el destino.
+- Calcula la siguiente posición local y actualiza la cercanía con el NPC sin detener el movimiento.
  */
 export function avanzarSalaLocal(
   estado: EstadoSalaLocal,
 ): EstadoSalaLocal {
+  const nuevaPosicion = siguientePaso(
+    estado.posicion,
+    estado.destino,
+    avanceAvatar,
+  );
+  const cerca =
+    distanciaEntrePuntos(estado.npc.posicion, nuevaPosicion) <= rangoProximidadNpc;
+
   return {
     ...estado,
-    posicion: siguientePaso(
-      estado.posicion,
-      estado.destino,
-      avanceAvatar,
-    ),
+    posicion: nuevaPosicion,
+    npc:
+      cerca === estado.npc.dentroDeRango
+        ? estado.npc
+        : {
+            ...estado.npc,
+            dentroDeRango: cerca,
+            dialogoVisible: cerca,
+          },
   };
 }
 
 /**
- * Convierte un clic visible del canvas en un destino interior de la sala.
+- Convierte un clic visible del canvas en un destino interior de la sala.
  */
 export function obtenerDestinoSalaDesdeEvento(
   evento: MouseEvent,
@@ -139,7 +243,51 @@ export function obtenerDestinoSalaDesdeEvento(
 }
 
 /**
- * Dibuja el avatar del jugador sobre la escena actual.
+- Dibuja el NPC de la sala, su etiqueta y su globo de diálogo en Canvas 2D.
+ */
+function dibujarNpc(
+  contexto: CanvasRenderingContext2D,
+  npc: NpcSala,
+): void {
+  contexto.save();
+
+  contexto.beginPath();
+  contexto.arc(npc.posicion.x, npc.posicion.y, radioNpc, 0, Math.PI * 2);
+  contexto.fillStyle = "#0f766e";
+  contexto.fill();
+  contexto.strokeStyle = bordeAvatar;
+  contexto.lineWidth = 3;
+  contexto.stroke();
+
+  contexto.font = "12px sans-serif";
+  contexto.textAlign = "center";
+  contexto.textBaseline = "top";
+  contexto.fillStyle = "#172c3d";
+  contexto.fillText(npc.nombre, npc.posicion.x, npc.posicion.y + radioNpc + 4);
+
+  if (npc.dialogoVisible) {
+    const texto = npc.dialogos[npc.indiceDialogo] ?? "";
+    const anchoGlobo = Math.min(460, Math.max(220, texto.length * 6.2));
+    const altoGlobo = 34;
+    const xGlobo = Math.max(12, Math.min(anchoSala - anchoGlobo - 12, npc.posicion.x - anchoGlobo / 2));
+    const yGlobo = Math.max(8, npc.posicion.y - radioNpc - altoGlobo - 10);
+
+    contexto.fillStyle = "#ffffff";
+    contexto.fillRect(xGlobo, yGlobo, anchoGlobo, altoGlobo);
+    contexto.strokeStyle = "#0f766e";
+    contexto.lineWidth = 2;
+    contexto.strokeRect(xGlobo, yGlobo, anchoGlobo, altoGlobo);
+
+    contexto.fillStyle = "#172c3d";
+    contexto.textBaseline = "middle";
+    contexto.fillText(texto, xGlobo + anchoGlobo / 2, yGlobo + altoGlobo / 2);
+  }
+
+  contexto.restore();
+}
+
+/**
+- Dibuja el avatar del jugador sobre la escena actual.
  */
 function dibujarAvatar(
   contexto: CanvasRenderingContext2D,
@@ -168,7 +316,7 @@ function dibujarAvatar(
 }
 
 /**
- * Redibuja la escena correspondiente y coloca encima el avatar local.
+- Redibuja la escena correspondiente, el NPC de la sala y coloca encima los avatares.
  */
 export function dibujarSalaLocal(
   contexto: CanvasRenderingContext2D,
@@ -190,6 +338,7 @@ export function dibujarSalaLocal(
   );
 
   dibujarEscena(contexto, escena);
+  dibujarNpc(contexto, estado.npc);
   dibujarAvatar(contexto, estado.posicion);
 
   for (const [jugadorId, posicion] of Object.entries(posicionesRemotas)) {
@@ -199,7 +348,7 @@ export function dibujarSalaLocal(
 }
 
 /**
- * Comprueba si el avatar ya alcanzó el destino seleccionado.
+- Comprueba si el avatar ya alcanzó el destino seleccionado.
  */
 export function avatarEnDestino(
   estado: EstadoSalaLocal,

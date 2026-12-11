@@ -9,7 +9,7 @@ import {
   rutaRegistro,
   rutaInicioSesion,
   rutaCerrarSesion,
-  rutaPerfil,
+  rutaPerfil,rutaApariencia,
   rutaSalud,
   rutaSocket,
   type SolicitudRegistro,
@@ -598,7 +598,7 @@ if (
         rutaRegistro,
         rutaInicioSesion,
         rutaCerrarSesion,
-        rutaPerfil,
+        rutaPerfil,rutaApariencia,
       ].includes(ruta)
     ) {
       responder(
@@ -635,6 +635,33 @@ if (
         monedas: perfil.monedas,
         inventario: perfil.inventario,
       }));
+      return;
+    }if (ruta === rutaApariencia) {
+      const mensaje = texto === null ? null : textoAMensaje(texto);
+      const ficha = mensaje?.tipo === "apariencia" ? leerFicha(mensaje.carga) : null;
+      const sesion = ficha === null ? null : sesiones.consultar(ficha);
+      if (sesion === null || mensaje === null) {
+        responder(
+          respuesta,
+          401,
+          crearMensaje("apariencia", "servidor", "campus", { ok: false, error: "sesionInvalida" }),
+        );
+        return;
+      }
+      const resultado = opciones.persistencia.guardarApariencia(
+        Number(sesion.usuarioId),
+        mensaje.carga,
+      );
+      const estadoHttp = resultado.ok
+        ? 200
+        : resultado.error === "perfilInexistente"
+          ? 404
+          : 400;
+      responder(
+        respuesta,
+        estadoHttp,
+        crearMensaje("apariencia", "servidor", "campus", resultado),
+      );
       return;
     }
 

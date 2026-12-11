@@ -6,13 +6,14 @@ export type NombreMensaje =
   | "emote"
   | "chat"
   | "perfil"
-  | "monedas";
+  | "monedas"
+  | "apariencia";
 
-type ListaQueCubreNombres<Lista extends readonly NombreMensaje[]> =
+type ListaQueCubrenNombres<Lista extends readonly NombreMensaje[]> =
   Exclude<NombreMensaje, Lista[number]> extends never ? Lista : never;
 
 // Lista cerrada de esos avisos, para rechazar un texto que no pertenezca al campus.
-export const nombresMensaje: ListaQueCubreNombres<
+export const nombresMensaje: ListaQueCubrenNombres<
   [
     "entrarSala",
     "salirSala",
@@ -21,6 +22,7 @@ export const nombresMensaje: ListaQueCubreNombres<
     "chat",
     "perfil",
     "monedas",
+    "apariencia",
   ]
 > = [
   "entrarSala",
@@ -30,6 +32,7 @@ export const nombresMensaje: ListaQueCubreNombres<
   "chat",
   "perfil",
   "monedas",
+  "apariencia",
 ];
 
 export interface Mensaje<T> {
