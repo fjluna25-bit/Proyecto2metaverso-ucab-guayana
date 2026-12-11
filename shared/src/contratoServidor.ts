@@ -43,6 +43,16 @@ export type CargaMovimiento = import("./movimiento.js").Punto;
 export interface CargaFicha {
   ficha: string;
 }
+// Texto que viaja dentro del sobre comun de mensajes cuando el tipo es "chat".
+export interface CargaChat {
+  readonly texto: string;
+}
+
+// Especializa el contrato generico existente sin crear un segundo protocolo de red.
+export type MensajeChat =
+  Omit<import("./mensaje.js").Mensaje<CargaChat>, "tipo"> & {
+    readonly tipo: "chat";
+  };
 
 // Datos visibles del perfil que consume la vista de inventario.
 export interface PerfilInventario {
