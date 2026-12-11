@@ -1,7 +1,7 @@
 import { equal, ok } from "node:assert/strict";
 import { test } from "node:test";
 import { crearMensaje, textoAMensaje } from "../../shared/src/mensaje.js";
-import { rutaRegistro, rutaSalud, rutaSocket, rutaInicioSesion, rutaCerrarSesion } from "../../shared/src/contratoServidor.js";
+import { rutaRegistro, rutaSalud, rutaSocket, rutaInicioSesion, rutaCerrarSesion, rutaPerfil } from "../../shared/src/contratoServidor.js";
 import { abrirPersistencia } from "./persistencia.js";
 import { aceptacionWebSocket } from "./marcoSocket.js";
 import { crearServidor } from "./servidor.js";
@@ -85,6 +85,35 @@ test("la prueba del socket coincide con el ejemplo del protocolo", () => {
     aceptacionWebSocket("dGhlIHNhbXBsZSBub25jZQ=="),
     "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
   );
+});
+
+test("el inventario corresponde a la sesión y rechaza fichas inválidas o revocadas", async () => {
+  const persistencia = abrirPersistencia(":memory:");
+  const servidor = crearServidor({ persistencia });
+  const puerto = await servidor.escuchar(0);
+  try {
+    const alta = await pedirRegistro(puerto, { nombre: "Fabio", clave: "claveSegura42" });
+    const cuenta = (JSON.parse(alta.texto) as { cuenta: { usuarioId: number; ficha: string } }).cuenta;
+    const perfil = persistencia.recuperarPerfil(cuenta.usuarioId);
+    if (perfil === null) throw new Error("Falta el perfil inicial");
+    persistencia.guardarPerfil(cuenta.usuarioId, { ...perfil, monedas: 17, inventario: [{ id: "libro", nombre: "Libro", cantidad: 2 }] });
+    // El origen declarado no autoriza acceder al perfil de otra cuenta.
+    const consultar = (ficha: string) => fetch(`http://127.0.0.1:${puerto}${rutaPerfil}`, {
+      method: "POST",
+      body: JSON.stringify(crearMensaje("perfil", "999", "campus", { ficha })),
+    });
+    const respuesta = await consultar(cuenta.ficha);
+    equal(respuesta.status, 200);
+    const mensaje = textoAMensaje(await respuesta.text());
+    equal(mensaje?.tipo, "perfil");
+    equal(JSON.stringify(mensaje?.carga), JSON.stringify({ avatar: perfil.avatar, monedas: 17, inventario: [{ id: "libro", nombre: "Libro", cantidad: 2 }] }));
+    equal((await consultar("invalida")).status, 401);
+    await fetch(`http://127.0.0.1:${puerto}${rutaCerrarSesion}`, { method: "POST", body: JSON.stringify({ ficha: cuenta.ficha }) });
+    equal((await consultar(cuenta.ficha)).status, 401);
+  } finally {
+    await servidor.cerrar();
+    persistencia.cerrar();
+  }
 });
 
 test("registra por HTTP y anuncia entrada y salida por el mismo proceso", async () => {

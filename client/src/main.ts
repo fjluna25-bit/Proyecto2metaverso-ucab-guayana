@@ -22,6 +22,7 @@ import {
   type EstadoSalaLocal,
 } from "./salaCliente.js";
 import { listarZonas } from "./zonasMapa.js";
+import { iniciarInventario } from "./inventario.js";
 import type { Punto } from "../../shared/src/movimiento.js";
 import {
   conectarSala,
@@ -609,9 +610,12 @@ const contextoSalaActivo: CanvasRenderingContext2D =
     volverAlMapa,
   );
 
+  const actualizarSesionInventario = iniciarInventario();
+
   controlAcceso =
     iniciarInterfazAcceso(
       (sesion) => {
+        actualizarSesionInventario(sesion);
         if (
           sesion === null &&
           estadoSalaActual !== null

@@ -1,4 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
+import type { ItemInventario } from "../../shared/src/contratoServidor.js";
+export type { ItemInventario } from "../../shared/src/contratoServidor.js";
 import {
   aparienciaInicial,
   validarApariencia,
@@ -7,16 +9,6 @@ import {
 } from "../../shared/src/apariencia.js";
 
 export type { AparienciaAvatar, ResultadoApariencia };
-
-/**
- * Representa un objeto obtenido o desbloqueado por el jugador en las salas
- * temáticas para almacenarlo dentro de su inventario persistente.
- */
-export interface ItemInventario {
-  readonly id: string;
-  readonly nombre: string;
-  readonly cantidad: number;
-}
 
 /**
  * Almacena los puntajes históricos acumulados por el jugador en cada

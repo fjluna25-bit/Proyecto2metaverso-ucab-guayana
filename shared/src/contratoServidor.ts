@@ -44,6 +44,23 @@ export interface CargaFicha {
   ficha: string;
 }
 
+// Datos visibles del perfil que consume la vista de inventario.
+export interface PerfilInventario {
+  readonly avatar: import("./apariencia.js").AparienciaAvatar;
+  readonly monedas: number;
+  readonly inventario: readonly ItemInventario[];
+}
+
+// Un objeto obtenido por el estudiante y su cantidad disponible.
+export interface ItemInventario {
+  readonly id: string;
+  readonly nombre: string;
+  readonly cantidad: number;
+}
+
+// Ruta protegida que entrega el perfil de la sesión presentada.
+export const rutaPerfil = "/perfil";
+
 // Aviso de que un estudiante apareció en la sala.
 export interface CargaEntradaJugador {
   jugadorId: string;

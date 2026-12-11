@@ -9,6 +9,7 @@ import {
   rutaRegistro,
   rutaInicioSesion,
   rutaCerrarSesion,
+  rutaPerfil,
   rutaSalud,
   rutaSocket,
   type SolicitudRegistro,
@@ -555,7 +556,7 @@ if (
       },
     );
 
-  // Responde el alta, la salud del proceso o un 404. El socket no pasa por aquí.
+  // Atiende las rutas HTTP del campus; el socket sigue su propio flujo.
   async function atenderHttp(
     pedido: IncomingMessage,
     respuesta: ServerResponse,
@@ -597,6 +598,7 @@ if (
         rutaRegistro,
         rutaInicioSesion,
         rutaCerrarSesion,
+        rutaPerfil,
       ].includes(ruta)
     ) {
       responder(
@@ -614,6 +616,27 @@ if (
 
     const texto =
       await leerCuerpo(pedido);
+
+    if (ruta === rutaPerfil) {
+      const mensaje = texto === null ? null : textoAMensaje(texto);
+      const ficha = mensaje?.tipo === "perfil" ? leerFicha(mensaje.carga) : null;
+      const sesion = ficha === null ? null : sesiones.consultar(ficha);
+      if (sesion === null) {
+        responder(respuesta, 401, crearMensaje("perfil", "servidor", "campus", { error: "sesionInvalida" }));
+        return;
+      }
+      const perfil = opciones.persistencia.recuperarPerfil(Number(sesion.usuarioId));
+      if (perfil === null) {
+        responder(respuesta, 404, crearMensaje("perfil", "servidor", "campus", { error: "perfilInexistente" }));
+        return;
+      }
+      responder(respuesta, 200, crearMensaje("perfil", "servidor", "campus", {
+        avatar: perfil.avatar,
+        monedas: perfil.monedas,
+        inventario: perfil.inventario,
+      }));
+      return;
+    }
 
     if (
       ruta === rutaCerrarSesion

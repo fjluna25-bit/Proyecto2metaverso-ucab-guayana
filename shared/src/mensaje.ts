@@ -5,6 +5,7 @@ export type NombreMensaje =
   | "mover"
   | "emote"
   | "chat"
+  | "perfil"
   | "monedas";
 
 type ListaQueCubreNombres<Lista extends readonly NombreMensaje[]> =
@@ -18,6 +19,7 @@ export const nombresMensaje: ListaQueCubreNombres<
     "mover",
     "emote",
     "chat",
+    "perfil",
     "monedas",
   ]
 > = [
@@ -26,6 +28,7 @@ export const nombresMensaje: ListaQueCubreNombres<
   "mover",
   "emote",
   "chat",
+  "perfil",
   "monedas",
 ];
 
