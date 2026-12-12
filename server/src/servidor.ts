@@ -30,6 +30,8 @@ import {
   type ResultadoPresencia,
 } from "./presencia.js";
 import { abrirSocketTexto, type SocketTexto } from "./marcoSocket.js";
+import { aceptarMensajeChat } from "./chat.js";
+import type { PalabrasProhibidas } from "../../shared/src/reglasPuras.js";
 
 // Tope del JSON de alta, para no leer un cuerpo enorme en el proceso del campus.
 const limiteCuerpo = 4096;
@@ -38,6 +40,8 @@ const limiteCuerpo = 4096;
 export interface OpcionesServidor {
   persistencia: RepositorioPersistencia;
   relojActividad?: RelojActividad;
+  // Sin términos configurados, el chat conserva el texto original.
+  palabrasProhibidas?: PalabrasProhibidas;
 }
 
 // Servidor ya creado, todavía sin puerto hasta que se le pide escuchar.
@@ -300,6 +304,27 @@ export function crearServidor(
       textoAMensaje(texto);
 
     if (mensaje === null) {
+      return;
+    }
+
+    if (mensaje.tipo === "chat") {
+      const ficha = fichasConexion.get(conexionId);
+      const sesion = ficha === undefined ? null : sesiones.consultar(ficha);
+      if (sesion === null) {
+        conexiones.get(conexionId)?.cerrar();
+        alCerrar(conexionId);
+        return;
+      }
+      const aceptado = aceptarMensajeChat(
+        mensaje,
+        { ficha, sesion, jugador: estado[conexionId] },
+        opciones.palabrasProhibidas ?? [],
+      );
+      if (aceptado === null) return;
+      const aviso = mensajeATexto(aceptado);
+      for (const ocupante of ocupantesDeSala(estado, aceptado.salaId)) {
+        conexiones.get(ocupante.conexionId)?.enviarTexto(aviso);
+      }
       return;
     }
 
