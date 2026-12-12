@@ -80,11 +80,24 @@ declare module "node:crypto" {
 }
 
 declare module "node:fs" {
+  // Gestiona directorios temporales de las pruebas de persistencia.
+  export function mkdtempSync(prefijo: string): string;
+  export function rmSync(ruta: string, opciones: { recursive: boolean; force: boolean }): void;
   // Crea la carpeta del archivo SQLite antes de abrir la base del campus.
   export function mkdirSync(
     ruta: string,
     opciones?: { recursive?: boolean },
   ): void;
+}
+
+declare module "node:os" {
+  // Ubica el directorio temporal del sistema para probar la reapertura de SQLite.
+  export function tmpdir(): string;
+}
+
+declare module "node:path" {
+  // Construye rutas portables para las bases temporales de prueba.
+  export function join(...partes: string[]): string;
 }
 
 declare module "node:url" {

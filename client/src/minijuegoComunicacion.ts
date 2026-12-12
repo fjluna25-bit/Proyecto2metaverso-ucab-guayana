@@ -1,14 +1,19 @@
 import { evaluarComunicacionSocial, rondaComunicacionSocial } from "../../shared/src/comunicacionSocial.js";
-import type { RespuestaDecision } from "../../shared/src/motorDecisiones.js";
+import type { RespuestaDecision, ResultadoRonda } from "../../shared/src/motorDecisiones.js";
 
 // Prepara el formulario de la sala y devuelve una acción para limpiar cada nueva visita.
-export function iniciarMinijuegoComunicacion(): () => void {
+export function iniciarMinijuegoComunicacion(
+  acreditar: (resultado: ResultadoRonda, respuestas: readonly RespuestaDecision[]) => Promise<string>,
+): () => void {
   const formulario = document.querySelector<HTMLFormElement>("#formMinijuegoComunicacion");
   const preguntas = document.querySelector<HTMLElement>("#preguntasComunicacion");
   const resultado = document.querySelector<HTMLElement>("#resultadoComunicacion");
   if (formulario === null || preguntas === null || resultado === null) {
     throw new Error("No se encontró el formulario de Comunicación Social.");
   }
+  let generacion = 0;
+  let pendiente = false;
+  let acreditada = false;
 
   for (const decision of rondaComunicacionSocial.decisiones) {
     const grupo = document.createElement("fieldset");
@@ -29,6 +34,7 @@ export function iniciarMinijuegoComunicacion(): () => void {
 
   formulario.addEventListener("submit", (evento) => {
     evento.preventDefault();
+    if (pendiente || acreditada) return;
     const datos = new FormData(formulario);
     const respuestas: RespuestaDecision[] = rondaComunicacionSocial.decisiones.flatMap((decision) => {
       const opcion = datos.get(decision.id);
@@ -41,13 +47,30 @@ export function iniciarMinijuegoComunicacion(): () => void {
       resultado.textContent = `Responde las cinco preguntas antes de terminar. Llevas ${evaluacion.resultado.respondidas} de 5.`;
     } else {
       const { aciertos, estado } = evaluacion.resultado;
-      resultado.textContent = estado === "correcta"
-        ? `¡Reto completado! ${aciertos} de 5 respuestas correctas.`
-        : `Reto terminado: ${aciertos} de 5 respuestas correctas. Puedes cambiar tus respuestas e intentarlo de nuevo.`;
+      if (estado !== "correcta") {
+        resultado.textContent = `Reto terminado: ${aciertos} de 5 respuestas correctas. Puedes cambiar tus respuestas e intentarlo de nuevo.`;
+        return;
+      }
+      const visita = generacion;
+      pendiente = true;
+      resultado.textContent = "Reto completado. Comprobando la recompensa...";
+      void acreditar(evaluacion.resultado, respuestas).then((mensaje) => {
+        if (visita !== generacion) return;
+        pendiente = false;
+        acreditada = true;
+        resultado.textContent = mensaje;
+      }).catch(() => {
+        if (visita !== generacion) return;
+        pendiente = false;
+        resultado.textContent = "No se pudo confirmar la recompensa. Inténtalo de nuevo.";
+      });
     }
   });
 
   return () => {
+    generacion += 1;
+    pendiente = false;
+    acreditada = false;
     formulario.reset();
     resultado.textContent = "";
   };

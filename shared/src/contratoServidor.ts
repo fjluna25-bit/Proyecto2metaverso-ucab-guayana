@@ -95,10 +95,9 @@ export const rutaPerfil = "/perfil";
 // Ruta protegida que guarda color, ropa y accesorio del perfil activo.
 export const rutaApariencia = "/apariencia";
 // Carga con la que un estudiante autenticado presenta la evidencia de una partida.
-export interface CargaRecompensa
-  extends import("./recompensa.js").EvidenciaRecompensa {
+export type CargaRecompensa = import("./recompensa.js").EvidenciaRecompensa & {
   readonly ficha: string;
-}
+};
 
 // Ruta protegida donde el servidor recibirá la evidencia de recompensa de una partida.
 export const rutaRecompensa = "/recompensa";

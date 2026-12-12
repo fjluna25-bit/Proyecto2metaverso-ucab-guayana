@@ -181,6 +181,7 @@ test("acredita monedas una sola vez por partida, rechaza concurrencia duplicada 
     equal(mensajePerfil?.tipo, "perfil");
     const cargaPerfil = mensajePerfil?.carga as { monedas: number } | undefined;
     ok(cargaPerfil !== undefined);
+    if (cargaPerfil === undefined) throw new Error("El perfil no fue recibido.");
     equal(cargaPerfil.monedas, monedasPorPartidaCompletada * 2);
   } finally {
     await servidorReiniciado.cerrar();

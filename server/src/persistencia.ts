@@ -107,6 +107,7 @@ export interface RepositorioPersistencia {
   consultarActividadesPorUsuario(usuarioId: number): readonly ActividadSalaPersistida[];
   registrarPartidaRecompensa(usuarioId: number, entrada: unknown): ResultadoRegistroRecompensa;
   consultarPartidaRecompensa(partidaId: string): PartidaRecompensaPersistida | null;
+  acreditarRecompensa(usuarioId: number, entrada: unknown): ResultadoAcreditacion;
   cerrar(): void;
 }
 

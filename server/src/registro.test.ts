@@ -36,6 +36,15 @@ function persistenciaCerrada(): RepositorioPersistencia {
     consultarActividadesPorUsuario() {
       return [];
     },
+    registrarPartidaRecompensa() {
+      throw new Error("no debía registrar una partida");
+    },
+    consultarPartidaRecompensa() {
+      return null;
+    },
+    acreditarRecompensa() {
+      throw new Error("no debía acreditar monedas");
+    },
     cerrar() {
       return undefined;
     },

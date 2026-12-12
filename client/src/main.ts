@@ -17,6 +17,7 @@ import {
   buscarEscenaSala,
   crearEstadoSalaLocal,
   dibujarSalaLocal,
+  entregarResultadoDeLaGuia,
   establecerDestinoSala,
   obtenerDestinoSalaDesdeEvento,
   type EstadoSalaLocal,
@@ -25,6 +26,9 @@ import { listarZonas } from "./zonasMapa.js";
 import { iniciarInventario } from "./inventario.js";
 import { iniciarMinijuegoComunicacion } from "./minijuegoComunicacion.js";
 import { iniciarMinijuegoCasaEstudiante } from "./minijuegoCasaEstudiante.js";
+import { acreditarRecompensaPartida, crearPartidaId } from "./recompensaCliente.js";
+import { origenServidor } from "./acceso.js";
+import { rondaComunicacionSocial } from "../../shared/src/comunicacionSocial.js";
 import type { Punto } from "../../shared/src/movimiento.js";
 import {
   esGestoEmote,
@@ -316,7 +320,33 @@ export function iniciarAplicacion():
 
   const formularioChat = obtenerElemento<HTMLFormElement>("#formChat");
   const panelMinijuego = obtenerElemento<HTMLElement>("#minijuegoComunicacion");
-  const reiniciarMinijuego = iniciarMinijuegoComunicacion();
+  const reiniciarMinijuego = iniciarMinijuegoComunicacion(async (resultado, respuestas) => {
+    const sesion = controlAcceso?.exigirSesionActual();
+    if (sesion === undefined || estadoSalaActual === null || partidaComunicacionId === null) {
+      throw new Error("La partida o la sesión no están disponibles.");
+    }
+    const conexion = entregarResultadoDeLaGuia(
+      estadoSalaActual, resultado, partidaComunicacionId,
+      (evidencia) => acreditarRecompensaPartida({
+        urlBase: origenServidor,
+        usuarioId: sesion.usuarioId,
+        ficha: sesion.ficha,
+        partidaId: evidencia.partidaId,
+        salaId: evidencia.salaId,
+        rondaId: rondaComunicacionSocial.id,
+        respuestas,
+      }),
+    );
+    if (!conexion.conectado) throw new Error("La guía no abrió esta partida.");
+    const acreditacion = await conexion.respuesta;
+    if (acreditacion.ok || acreditacion.error === "partidaDuplicada") {
+      if (controlAcceso?.obtenerSesion()?.ficha === sesion.ficha) actualizarSesionInventario(sesion);
+      return acreditacion.ok
+        ? `¡Reto completado! Ganaste ${acreditacion.monedasGanadas} monedas. Saldo: ${acreditacion.monedasTotales}.`
+        : "Esta partida ya fue acreditada. Consulta tu saldo en el inventario.";
+    }
+    throw new Error(`No se pudo acreditar la partida: ${acreditacion.error}`);
+  });
   const panelMinijuegoCasa = obtenerElemento<HTMLElement>("#minijuegoCasaEstudiante");
   const reiniciarMinijuegoCasa = iniciarMinijuegoCasaEstudiante();
   const textoChat = obtenerElemento<HTMLInputElement>("#textoChat");
@@ -359,6 +389,7 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
   let jugadorLocalId: string | null = null;
   let generacionConexion = 0;
+  let partidaComunicacionId: string | null = null;
 
   /**
    * Detiene cualquier animación activa del avatar.
@@ -416,6 +447,7 @@ const contextoSalaActivo: CanvasRenderingContext2D =
     cerrarConexionMultijugador();
 
     estadoSalaActual = null;
+    partidaComunicacionId = null;
     destinoSala = null;
 
     delete estadoSeleccion.dataset
@@ -427,6 +459,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
     reiniciarMinijuegoCasa();
     reiniciarMinijuego();
     vistaMapa.hidden = false;
+    const sesion = controlAcceso?.obtenerSesion();
+    if (sesion !== null && sesion !== undefined) actualizarSesionInventario(sesion);
 
     estadoSeleccion.textContent =
       "Selecciona una zona del campus.";
@@ -546,7 +580,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
     vistaMapa.hidden = true;
     vistaSala.hidden = false;
-    panelMinijuego.hidden = salaId !== "comunicacionSocial";
+    panelMinijuego.hidden = true;
+    partidaComunicacionId = salaId === "comunicacionSocial" ? crearPartidaId("comunicacionSocial") : null;
     panelMinijuegoCasa.hidden = salaId !== "casaEstudiante";
     reiniciarMinijuegoCasa();
     reiniciarMinijuego();
@@ -664,6 +699,10 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
     const minijuegoAbierto =
       estadoSalaActual.minijuegoAbierto;
+
+    if (minijuegoAbierto?.minijuegoId === "contrastarNoticia") {
+      panelMinijuego.hidden = false;
+    }
 
     estadoSala.textContent =
       minijuegoAntes === null &&
