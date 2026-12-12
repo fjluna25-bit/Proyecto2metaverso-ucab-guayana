@@ -26,6 +26,7 @@ import { listarZonas } from "./zonasMapa.js";
 import { iniciarInventario } from "./inventario.js";
 import { iniciarMinijuegoComunicacion } from "./minijuegoComunicacion.js";
 import { iniciarMinijuegoCasaEstudiante } from "./minijuegoCasaEstudiante.js";
+import { acreditarRecorridoCafetin } from "./recorridoCafetin.js";
 import { acreditarRecompensaPartida, crearPartidaId } from "./recompensaCliente.js";
 import { origenServidor } from "./acceso.js";
 import { rondaComunicacionSocial } from "../../shared/src/comunicacionSocial.js";
@@ -348,7 +349,22 @@ export function iniciarAplicacion():
     throw new Error(`No se pudo acreditar la partida: ${acreditacion.error}`);
   });
   const panelMinijuegoCasa = obtenerElemento<HTMLElement>("#minijuegoCasaEstudiante");
-  const reiniciarMinijuegoCasa = iniciarMinijuegoCasaEstudiante();
+  const reiniciarMinijuegoCasa = iniciarMinijuegoCasaEstudiante(async (resultado, respuestas) => {
+    const sesion = controlAcceso?.exigirSesionActual();
+    if (sesion === undefined || estadoSalaActual === null || partidaCafetinId === null) {
+      throw new Error("La partida o la sesión no están disponibles.");
+    }
+    const acreditacion = await acreditarRecorridoCafetin(
+      estadoSalaActual, resultado, partidaCafetinId, sesion, respuestas, origenServidor,
+    );
+    if (acreditacion.ok || acreditacion.error === "partidaDuplicada") {
+      if (controlAcceso?.obtenerSesion()?.ficha === sesion.ficha) actualizarSesionInventario(sesion);
+      return acreditacion.ok
+        ? `¡Bandeja completada! Ganaste ${acreditacion.monedasGanadas} monedas. Saldo: ${acreditacion.monedasTotales}.`
+        : "Esta partida ya fue acreditada. Consulta tu saldo en el inventario.";
+    }
+    throw new Error(`No se pudo acreditar la partida: ${acreditacion.error}`);
+  });
   const textoChat = obtenerElemento<HTMLInputElement>("#textoChat");
   const botonesEmote = [
     obtenerElemento<HTMLButtonElement>("#emoteSaludar"),
@@ -390,6 +406,7 @@ const contextoSalaActivo: CanvasRenderingContext2D =
   let jugadorLocalId: string | null = null;
   let generacionConexion = 0;
   let partidaComunicacionId: string | null = null;
+  let partidaCafetinId: string | null = null;
 
   /**
    * Detiene cualquier animación activa del avatar.
@@ -448,6 +465,7 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
     estadoSalaActual = null;
     partidaComunicacionId = null;
+    partidaCafetinId = null;
     destinoSala = null;
 
     delete estadoSeleccion.dataset
@@ -582,7 +600,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
     vistaSala.hidden = false;
     panelMinijuego.hidden = true;
     partidaComunicacionId = salaId === "comunicacionSocial" ? crearPartidaId("comunicacionSocial") : null;
-    panelMinijuegoCasa.hidden = salaId !== "casaEstudiante";
+    panelMinijuegoCasa.hidden = true;
+    partidaCafetinId = null;
     reiniciarMinijuegoCasa();
     reiniciarMinijuego();
 
@@ -702,6 +721,11 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
     if (minijuegoAbierto?.minijuegoId === "contrastarNoticia") {
       panelMinijuego.hidden = false;
+    }
+    if (estadoSalaActual.salaId === "casaEstudiante" &&
+        minijuegoAbierto?.minijuegoId === "bandejaSinDesperdicio") {
+      if (partidaCafetinId === null) partidaCafetinId = crearPartidaId("casaEstudiante");
+      panelMinijuegoCasa.hidden = false;
     }
 
     estadoSala.textContent =
