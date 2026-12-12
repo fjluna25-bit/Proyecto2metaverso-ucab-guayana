@@ -305,6 +305,9 @@ export function iniciarAplicacion():
       "#volverMapa",
     );
 
+  const formularioChat = obtenerElemento<HTMLFormElement>("#formChat");
+  const textoChat = obtenerElemento<HTMLInputElement>("#textoChat");
+
   const contextoSala =
   canvasSala.getContext("2d");
 
@@ -329,6 +332,10 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
   let posicionesRemotas:
     Readonly<Record<string, Punto>> = {};
+
+  // Cada emisor conserva su mensaje y vencimiento sin afectar a los demás.
+  let burbujas: Readonly<Record<string, string>> = {};
+  const vencimientosBurbuja = new Map<string, ReturnType<typeof setTimeout>>();
 
   let jugadorLocalId: string | null = null;
   let generacionConexion = 0;
@@ -357,6 +364,7 @@ const contextoSalaActivo: CanvasRenderingContext2D =
       estadoSalaActual,
       posicionesRemotas,
       jugadorLocalId ?? undefined,
+      burbujas,
     );
   }
 
@@ -369,6 +377,10 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
     posicionesRemotas = {};
     jugadorLocalId = null;
+    for (const vencimiento of vencimientosBurbuja.values()) clearTimeout(vencimiento);
+    vencimientosBurbuja.clear();
+    burbujas = {};
+    textoChat.value = "";
   }
 
   /**
@@ -536,6 +548,20 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
           estadoSala.textContent = mensaje;
         },
+        (jugadorId, texto) => {
+          if (generacionActual !== generacionConexion || estadoSalaActual?.salaId !== salaId) return;
+          const anterior = vencimientosBurbuja.get(jugadorId);
+          if (anterior !== undefined) clearTimeout(anterior);
+          burbujas = { ...burbujas, [jugadorId]: texto };
+          vencimientosBurbuja.set(jugadorId, setTimeout(() => {
+            const siguientes = { ...burbujas };
+            delete siguientes[jugadorId];
+            burbujas = siguientes;
+            vencimientosBurbuja.delete(jugadorId);
+            redibujarSalaActual();
+          }, 5000));
+          redibujarSalaActual();
+        },
       );
     } catch {
       estadoSala.textContent =
@@ -604,6 +630,16 @@ const contextoSalaActivo: CanvasRenderingContext2D =
     "click",
     procesarClicSala,
   );
+
+  // Conserva el texto si la conexión no está disponible para que pueda reenviarse.
+  formularioChat.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    if (conexionMultijugador?.enviarChat(textoChat.value)) {
+      textoChat.value = "";
+    } else {
+      estadoSala.textContent = "Escribe un mensaje y espera la conexión a la sala.";
+    }
+  });
 
   botonVolver.addEventListener(
     "click",

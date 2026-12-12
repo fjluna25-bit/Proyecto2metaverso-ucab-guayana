@@ -315,6 +315,36 @@ function dibujarAvatar(
   contexto.restore();
 }
 
+// Mantiene el texto junto al avatar y dentro del lienzo aun cerca de sus bordes.
+function dibujarBurbuja(contexto: CanvasRenderingContext2D, posicion: Punto, texto: string): void {
+  contexto.save();
+  contexto.font = "14px sans-serif";
+  const lineas: string[] = [];
+  let linea = "";
+  for (const caracter of texto) {
+    if (linea !== "" && contexto.measureText(linea + caracter).width > 264) {
+      lineas.push(linea);
+      linea = "";
+    }
+    linea += caracter;
+  }
+  if (linea !== "") lineas.push(linea);
+  const ancho = Math.max(60, ...lineas.map((contenido) => contexto.measureText(contenido).width + 20));
+  const alto = lineas.length * 18 + 12;
+  const x = Math.max(4, Math.min(anchoSala - ancho - 4, posicion.x - ancho / 2));
+  const y = Math.max(4, posicion.y - radioAvatar - alto - 8);
+  contexto.fillStyle = "#ffffff";
+  contexto.fillRect(x, y, ancho, alto);
+  contexto.strokeStyle = "#30465a";
+  contexto.lineWidth = 1;
+  contexto.strokeRect(x, y, ancho, alto);
+  contexto.fillStyle = "#172c3d";
+  contexto.textAlign = "center";
+  contexto.textBaseline = "middle";
+  lineas.forEach((contenido, indice) => contexto.fillText(contenido, x + ancho / 2, y + 15 + indice * 18));
+  contexto.restore();
+}
+
 /**
 - Redibuja la escena correspondiente, el NPC de la sala y coloca encima los avatares.
  */
@@ -323,6 +353,7 @@ export function dibujarSalaLocal(
   estado: EstadoSalaLocal,
   posicionesRemotas: Readonly<Record<string, Punto>> = {},
   jugadorLocalId?: string,
+  burbujas: Readonly<Record<string, string>> = {},
 ): void {
   const escena = buscarEscenaSala(estado.salaId);
 
@@ -344,6 +375,14 @@ export function dibujarSalaLocal(
   for (const [jugadorId, posicion] of Object.entries(posicionesRemotas)) {
     if (jugadorId === jugadorLocalId) continue;
     dibujarAvatar(contexto, posicion, colorAvatarRemoto);
+  }
+
+  if (jugadorLocalId !== undefined && burbujas[jugadorLocalId] !== undefined) {
+    dibujarBurbuja(contexto, estado.posicion, burbujas[jugadorLocalId]);
+  }
+  for (const [jugadorId, posicion] of Object.entries(posicionesRemotas)) {
+    const texto = burbujas[jugadorId];
+    if (jugadorId !== jugadorLocalId && texto !== undefined) dibujarBurbuja(contexto, posicion, texto);
   }
 }
 

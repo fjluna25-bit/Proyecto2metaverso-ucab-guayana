@@ -3,6 +3,7 @@ import { rutaSocket } from "../../shared/src/contratoServidor.js";
 import {
   crearMensaje,
   mensajeATexto,
+  textoAMensaje,
 } from "../../shared/src/mensaje.js";
 import type { Punto } from "../../shared/src/movimiento.js";
 import type { SesionCliente } from "./acceso.js";
@@ -11,6 +12,7 @@ import { actualizarPosiciones } from "./movimiento.js";
 
 export interface ControlMultijugador {
   enviarPosicion(posicion: Punto, forzar?: boolean): void;
+  enviarChat(texto: string): boolean;
   cerrar(): void;
 }
 
@@ -19,6 +21,9 @@ type AlActualizarPosiciones = (
 ) => void;
 
 type AlCambiarEstado = (mensaje: string) => void;
+
+// La sala necesita la identidad del emisor para colocar su propia burbuja.
+type AlRecibirChat = (jugadorId: string, texto: string) => void;
 
 const intervaloEnvioMs = 50;
 
@@ -45,6 +50,7 @@ export function conectarSala(
   obtenerPosicionActual: () => Punto,
   alActualizar: AlActualizarPosiciones,
   alCambiarEstado: AlCambiarEstado,
+  alRecibirChat: AlRecibirChat,
 ): ControlMultijugador {
   const socket = new WebSocket(obtenerUrlSocket());
 
@@ -87,6 +93,16 @@ export function conectarSala(
   socket.addEventListener("message", (evento: MessageEvent) => {
     if (cerradoManualmente || typeof evento.data !== "string") return;
 
+    const mensaje = textoAMensaje(evento.data);
+    if (mensaje?.tipo === "chat" && mensaje.salaId === salaId &&
+        mensaje.carga !== null && typeof mensaje.carga === "object") {
+      const texto = (mensaje.carga as Record<string, unknown>).texto;
+      if (typeof texto === "string" && texto.trim().length > 0) {
+        alRecibirChat(mensaje.origen, texto);
+      }
+      return;
+    }
+
     posiciones = actualizarPosiciones(
       posiciones,
       evento.data,
@@ -117,6 +133,18 @@ export function conectarSala(
   });
 
   return {
+    // Envía el texto a través de la conexión autenticada y espera el eco del servidor.
+    enviarChat(texto: string): boolean {
+      if (cerradoManualmente || socket.readyState !== WebSocket.OPEN || texto.trim().length === 0) return false;
+      try {
+        socket.send(mensajeATexto(crearMensaje("chat", String(sesion.usuarioId), salaId, { texto })));
+        return true;
+      } catch {
+        alCambiarEstado("No se pudo enviar el mensaje al servidor.");
+        return false;
+      }
+    },
+
     enviarPosicion(posicion: Punto, forzar = false): void {
       if (
         cerradoManualmente ||
