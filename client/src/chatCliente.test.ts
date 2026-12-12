@@ -21,10 +21,12 @@ test("el cliente envía chat autenticado y acepta solo eventos válidos de su sa
   globalThis.WebSocket = SocketFalso as unknown as typeof WebSocket;
   try {
     const recibidos: string[][] = [];
+    const gestos: string[][] = [];
     const control = conectarSala(
       { usuarioId: 1, nombre: "Ana", ficha: "ficha", venceEn: null },
       "comunicacionSocial", () => ({ x: 20, y: 30 }), () => {}, () => {},
       (jugador, texto) => recibidos.push([jugador, texto]),
+      (jugador, gesto) => gestos.push([jugador, gesto]),
     );
     const socket = SocketFalso.ultimo;
     equal(control.enviarChat("antes"), false);
@@ -39,7 +41,16 @@ test("el cliente envía chat autenticado y acepta solo eventos válidos de su sa
       crearMensaje("chat", "2", "comunicacionSocial", { texto: "Hola Ana" }),
     ]) socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(mensaje) }));
     deepEqual(recibidos, [["2", "Hola Ana"]]);
+    equal(control.enviarEmote("saludar"), true);
+    deepEqual(textoAMensaje(socket.enviados[3]!), crearMensaje("emote", "1", "comunicacionSocial", { gesto: "saludar" }));
+    for (const mensaje of [
+      crearMensaje("emote", "2", "casaEstudiante", { gesto: "bailar" }),
+      crearMensaje("emote", "2", "comunicacionSocial", { gesto: "correr" }),
+      crearMensaje("emote", "2", "comunicacionSocial", { gesto: "sentarse" }),
+    ]) socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(mensaje) }));
+    deepEqual(gestos, [["2", "sentarse"]]);
     control.cerrar();
+    equal(control.enviarEmote("bailar"), false);
     equal(control.enviarChat("después"), false);
   } finally {
     globalThis.WebSocket = original;
@@ -58,4 +69,7 @@ test("dibuja las burbujas de cada jugador junto a su propio avatar", () => {
   dibujarSalaLocal(contexto, estado, { "2": { x: 400, y: 250 } }, "1", { "1": "Hola", "2": "Saludos" });
   deepEqual(textos.find((entrada) => entrada.texto === "Hola"), { texto: "Hola", x: 100, y: 163 });
   deepEqual(textos.find((entrada) => entrada.texto === "Saludos"), { texto: "Saludos", x: 400, y: 213 });
+  dibujarSalaLocal(contexto, estado, { "2": { x: 400, y: 250 } }, "1", {}, { "1": "bailar", "2": "saludar" });
+  deepEqual(textos.find((entrada) => entrada.texto === "Baila"), { texto: "Baila", x: 100, y: 218 });
+  deepEqual(textos.find((entrada) => entrada.texto === "Saluda"), { texto: "Saluda", x: 400, y: 268 });
 });

@@ -1,4 +1,5 @@
 import type { IdSala } from "../../shared/src/catalogoSalas.js";
+import type { GestoEmote } from "../../shared/src/contratoServidor.js";
 import {
   altoSala,
   anchoSala,
@@ -315,6 +316,28 @@ function dibujarAvatar(
   contexto.restore();
 }
 
+// Palabra visible bajo el avatar cuando la sala recibe saludar, bailar o sentarse.
+const rotuloGesto: Record<GestoEmote, string> = {
+  saludar: "Saluda",
+  bailar: "Baila",
+  sentarse: "Sentado",
+};
+
+// Escribe el gesto bajo el avatar para que no tape la burbuja del chat.
+function dibujarGesto(
+  contexto: CanvasRenderingContext2D,
+  posicion: Punto,
+  gesto: GestoEmote,
+): void {
+  contexto.save();
+  contexto.font = "12px sans-serif";
+  contexto.fillStyle = "#172c3d";
+  contexto.textAlign = "center";
+  contexto.textBaseline = "top";
+  contexto.fillText(rotuloGesto[gesto], posicion.x, posicion.y + radioAvatar + 4);
+  contexto.restore();
+}
+
 // Mantiene el texto junto al avatar y dentro del lienzo aun cerca de sus bordes.
 function dibujarBurbuja(contexto: CanvasRenderingContext2D, posicion: Punto, texto: string): void {
   contexto.save();
@@ -346,7 +369,7 @@ function dibujarBurbuja(contexto: CanvasRenderingContext2D, posicion: Punto, tex
 }
 
 /**
-- Redibuja la escena correspondiente, el NPC de la sala y coloca encima los avatares.
+ * Redibuja la escena, el NPC, los avatares, el chat y el gesto activo de cada uno.
  */
 export function dibujarSalaLocal(
   contexto: CanvasRenderingContext2D,
@@ -354,6 +377,7 @@ export function dibujarSalaLocal(
   posicionesRemotas: Readonly<Record<string, Punto>> = {},
   jugadorLocalId?: string,
   burbujas: Readonly<Record<string, string>> = {},
+  gestos: Readonly<Record<string, GestoEmote>> = {},
 ): void {
   const escena = buscarEscenaSala(estado.salaId);
 
@@ -383,6 +407,19 @@ export function dibujarSalaLocal(
   for (const [jugadorId, posicion] of Object.entries(posicionesRemotas)) {
     const texto = burbujas[jugadorId];
     if (jugadorId !== jugadorLocalId && texto !== undefined) dibujarBurbuja(contexto, posicion, texto);
+  }
+
+  if (jugadorLocalId !== undefined) {
+    const gestoLocal = gestos[jugadorLocalId];
+    if (gestoLocal !== undefined) {
+      dibujarGesto(contexto, estado.posicion, gestoLocal);
+    }
+  }
+  for (const [jugadorId, posicion] of Object.entries(posicionesRemotas)) {
+    const gesto = gestos[jugadorId];
+    if (jugadorId !== jugadorLocalId && gesto !== undefined) {
+      dibujarGesto(contexto, posicion, gesto);
+    }
   }
 }
 

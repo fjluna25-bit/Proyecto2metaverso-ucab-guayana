@@ -145,6 +145,70 @@ test("el chat autenticado se filtra y solo llega a la sala actual", async () => 
   }
 });
 
+test("los emotes autenticados solo llegan a la sala actual", async () => {
+  const persistencia = abrirPersistencia(":memory:");
+  const servidor = crearServidor({ persistencia });
+  const puerto = await servidor.escuchar(0);
+  const sockets: WebSocket[] = [];
+  const recibidos: string[][] = [[], [], []];
+  try {
+    const cuentas: Array<{ usuarioId: number; ficha: string }> = [];
+    for (const [indice, nombre] of ["Ana", "Luis", "Fabio"].entries()) {
+      const alta = await pedirRegistro(puerto, { nombre, clave: "claveSegura42" });
+      const cuenta = (JSON.parse(alta.texto) as { cuenta: { usuarioId: number; ficha: string } }).cuenta;
+      cuentas.push(cuenta);
+      const socket = new WebSocket(`ws://127.0.0.1:${puerto}${rutaSocket}`);
+      sockets.push(socket);
+      await conTiempo(esperarApertura(socket), 2000);
+      const textos = colaDeTextos(socket);
+      socket.addEventListener("message", (evento) => {
+        const mensaje = textoAMensaje(String(evento.data));
+        if (mensaje?.tipo === "emote") recibidos[indice]!.push(String(evento.data));
+      });
+      socket.send(JSON.stringify(crearMensaje("entrarSala", String(cuenta.usuarioId),
+        indice === 2 ? "casaEstudiante" : "comunicacionSocial", { ficha: cuenta.ficha })));
+      await conTiempo(textos.tomar(), 2000);
+    }
+    const origen = String(cuentas[0]!.usuarioId);
+    const enviar = (jugador: string, sala: string, gesto: string) => sockets[0]!.send(
+      JSON.stringify(crearMensaje("emote", jugador, sala, { gesto })),
+    );
+    enviar(String(cuentas[1]!.usuarioId), "comunicacionSocial", "saludar");
+    enviar(origen, "casaEstudiante", "bailar");
+    enviar(origen, "comunicacionSocial", "correr");
+    enviar(origen, "comunicacionSocial", "saludar");
+    enviar(origen, "comunicacionSocial", "bailar");
+    enviar(origen, "comunicacionSocial", "sentarse");
+    await conTiempo(new Promise<void>((resolver) => {
+      const revisar = () => {
+        if (recibidos[1]!.length >= 3) resolver();
+      };
+      sockets[1]!.addEventListener("message", revisar);
+      revisar();
+    }), 2000);
+    await new Promise((resolver) => setTimeout(resolver, 100));
+    equal(recibidos[0]!.length, 3);
+    equal(recibidos[1]!.length, 3);
+    equal(recibidos[2]!.length, 0);
+    equal(recibidos[0]!.join("\n"), recibidos[1]!.join("\n"));
+    equal(
+      recibidos[1]!.map((texto) => JSON.stringify(textoAMensaje(texto)?.carga)).join(","),
+      '{"gesto":"saludar"},{"gesto":"bailar"},{"gesto":"sentarse"}',
+    );
+    const cierre = esperarCierre(sockets[0]!);
+    await fetch(`http://127.0.0.1:${puerto}${rutaCerrarSesion}`, {
+      method: "POST", body: JSON.stringify({ ficha: cuentas[0]!.ficha }),
+    });
+    enviar(origen, "comunicacionSocial", "saludar");
+    await conTiempo(cierre, 2000);
+    equal(recibidos[1]!.length, 3);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await servidor.cerrar();
+    persistencia.cerrar();
+  }
+});
+
 test("el inventario corresponde a la sesión y rechaza fichas inválidas o revocadas", async () => {
   const persistencia = abrirPersistencia(":memory:");
   const servidor = crearServidor({ persistencia });

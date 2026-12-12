@@ -31,6 +31,7 @@ import {
 } from "./presencia.js";
 import { abrirSocketTexto, type SocketTexto } from "./marcoSocket.js";
 import { aceptarMensajeChat } from "./chat.js";
+import { aceptarMensajeEmote } from "./emote.js";
 import type { PalabrasProhibidas } from "../../shared/src/reglasPuras.js";
 
 // Tope del JSON de alta, para no leer un cuerpo enorme en el proceso del campus.
@@ -320,6 +321,27 @@ export function crearServidor(
         { ficha, sesion, jugador: estado[conexionId] },
         opciones.palabrasProhibidas ?? [],
       );
+      if (aceptado === null) return;
+      const aviso = mensajeATexto(aceptado);
+      for (const ocupante of ocupantesDeSala(estado, aceptado.salaId)) {
+        conexiones.get(ocupante.conexionId)?.enviarTexto(aviso);
+      }
+      return;
+    }
+
+    if (mensaje.tipo === "emote") {
+      const ficha = fichasConexion.get(conexionId);
+      const sesion = ficha === undefined ? null : sesiones.consultar(ficha);
+      if (sesion === null) {
+        conexiones.get(conexionId)?.cerrar();
+        alCerrar(conexionId);
+        return;
+      }
+      const aceptado = aceptarMensajeEmote(mensaje, {
+        ficha,
+        sesion,
+        jugador: estado[conexionId],
+      });
       if (aceptado === null) return;
       const aviso = mensajeATexto(aceptado);
       for (const ocupante of ocupantesDeSala(estado, aceptado.salaId)) {

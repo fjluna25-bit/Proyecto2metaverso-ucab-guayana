@@ -1,5 +1,9 @@
 import type { IdSala } from "../../shared/src/catalogoSalas.js";
-import { rutaSocket } from "../../shared/src/contratoServidor.js";
+import {
+  esGestoEmote,
+  rutaSocket,
+  type GestoEmote,
+} from "../../shared/src/contratoServidor.js";
 import {
   crearMensaje,
   mensajeATexto,
@@ -13,6 +17,7 @@ import { actualizarPosiciones } from "./movimiento.js";
 export interface ControlMultijugador {
   enviarPosicion(posicion: Punto, forzar?: boolean): void;
   enviarChat(texto: string): boolean;
+  enviarEmote(gesto: GestoEmote): boolean;
   cerrar(): void;
 }
 
@@ -24,6 +29,9 @@ type AlCambiarEstado = (mensaje: string) => void;
 
 // La sala necesita la identidad del emisor para colocar su propia burbuja.
 type AlRecibirChat = (jugadorId: string, texto: string) => void;
+
+// La sala necesita el emisor para mostrar saludar, bailar o sentarse junto a su avatar.
+type AlRecibirEmote = (jugadorId: string, gesto: GestoEmote) => void;
 
 const intervaloEnvioMs = 50;
 
@@ -51,6 +59,7 @@ export function conectarSala(
   alActualizar: AlActualizarPosiciones,
   alCambiarEstado: AlCambiarEstado,
   alRecibirChat: AlRecibirChat,
+  alRecibirEmote: AlRecibirEmote = () => {},
 ): ControlMultijugador {
   const socket = new WebSocket(obtenerUrlSocket());
 
@@ -103,6 +112,15 @@ export function conectarSala(
       return;
     }
 
+    if (mensaje?.tipo === "emote" && mensaje.salaId === salaId &&
+        mensaje.carga !== null && typeof mensaje.carga === "object") {
+      const gesto = (mensaje.carga as Record<string, unknown>).gesto;
+      if (typeof gesto === "string" && esGestoEmote(gesto)) {
+        alRecibirEmote(mensaje.origen, gesto);
+      }
+      return;
+    }
+
     posiciones = actualizarPosiciones(
       posiciones,
       evento.data,
@@ -133,6 +151,20 @@ export function conectarSala(
   });
 
   return {
+    // Envía saludar, bailar o sentarse por la conexión de esta sala y espera el eco.
+    enviarEmote(gesto: GestoEmote): boolean {
+      if (cerradoManualmente || socket.readyState !== WebSocket.OPEN || !esGestoEmote(gesto)) {
+        return false;
+      }
+      try {
+        socket.send(mensajeATexto(crearMensaje("emote", String(sesion.usuarioId), salaId, { gesto })));
+        return true;
+      } catch {
+        alCambiarEstado("No se pudo enviar el gesto al servidor.");
+        return false;
+      }
+    },
+
     // Envía el texto a través de la conexión autenticada y espera el eco del servidor.
     enviarChat(texto: string): boolean {
       if (cerradoManualmente || socket.readyState !== WebSocket.OPEN || texto.trim().length === 0) return false;
