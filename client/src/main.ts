@@ -23,6 +23,7 @@ import {
 } from "./salaCliente.js";
 import { listarZonas } from "./zonasMapa.js";
 import { iniciarInventario } from "./inventario.js";
+import { iniciarMinijuegoComunicacion } from "./minijuegoComunicacion.js";
 import type { Punto } from "../../shared/src/movimiento.js";
 import {
   esGestoEmote,
@@ -313,6 +314,8 @@ export function iniciarAplicacion():
     );
 
   const formularioChat = obtenerElemento<HTMLFormElement>("#formChat");
+  const panelMinijuego = obtenerElemento<HTMLElement>("#minijuegoComunicacion");
+  const reiniciarMinijuego = iniciarMinijuegoComunicacion();
   const textoChat = obtenerElemento<HTMLInputElement>("#textoChat");
   const botonesEmote = [
     obtenerElemento<HTMLButtonElement>("#emoteSaludar"),
@@ -416,6 +419,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
       .salaId;
 
     vistaSala.hidden = true;
+    panelMinijuego.hidden = true;
+    reiniciarMinijuego();
     vistaMapa.hidden = false;
 
     estadoSeleccion.textContent =
@@ -536,6 +541,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
     vistaMapa.hidden = true;
     vistaSala.hidden = false;
+    panelMinijuego.hidden = salaId !== "comunicacionSocial";
+    reiniciarMinijuego();
 
     redibujarSalaActual();
     estadoSala.textContent = "Conectando al servidor multijugador...";
