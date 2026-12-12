@@ -7,6 +7,16 @@ import {
   escenaComunicacionSocial,
   type EscenaSala,
 } from "../../shared/src/dimensionesSalas.js";
+import {
+  abrirMinijuegoDesdeGuia,
+  conectarResultadoVerificable,
+  guiaCasaEstudiante,
+  guiaComunicacionSocial,
+  type AperturaMinijuego,
+  type ConexionAcreditacion,
+  type EvidenciaAcreditacion,
+} from "../../shared/src/guias.js";
+import type { ResultadoRonda } from "../../shared/src/motorDecisiones.js";
 import type { Punto } from "../../shared/src/movimiento.js";
 import { dibujarEscena } from "./dibujarEscenas.js";
 import {
@@ -28,13 +38,14 @@ export interface NpcSala {
 }
 
 /**
-- Conserva el estado inmutable del avatar y del NPC dentro de una sala jugable.
+- Conserva el estado inmutable del avatar, del guía y del minijuego que ese guía abrió.
  */
 export interface EstadoSalaLocal {
   readonly salaId: IdSala;
   readonly posicion: Punto;
   readonly destino: Punto;
   readonly npc: NpcSala;
+  readonly minijuegoAbierto: AperturaMinijuego | null;
 }
 
 /**
@@ -78,32 +89,26 @@ const colorAvatarRemoto = "#dc2626";
 const bordeAvatar = "#ffffff";
 
 /**
-- Define el NPC inicial de la Escuela de Comunicación Social fuera del punto de aparición.
+- Guía de Comunicación Social, en redacción y fuera del punto de aparición.
  */
 const npcComunicacionSocial: NpcSala = {
-  id: "npc-valeria",
-  nombre: "Profa. Valeria",
+  id: guiaComunicacionSocial.id,
+  nombre: guiaComunicacionSocial.nombre,
   posicion: { x: 230, y: 150 },
-  dialogos: [
-    "Bienvenida a Comunicación Social. Haz clic en cualquier punto para caminar.",
-    "Aquí preparamos crónicas sobre sostenibilidad en la UCAB Guayana.",
-  ],
+  dialogos: guiaComunicacionSocial.dialogos,
   indiceDialogo: 0,
   dialogoVisible: false,
   dentroDeRango: false,
 };
 
 /**
-- Define el NPC inicial de la Casa del Estudiante fuera del punto de aparición.
+- Guía de la Casa del Estudiante, junto a la barra y fuera del punto de aparición.
  */
 const npcCasaEstudiante: NpcSala = {
-  id: "npc-mateo",
-  nombre: "Mateo",
+  id: guiaCasaEstudiante.id,
+  nombre: guiaCasaEstudiante.nombre,
   posicion: { x: 220, y: 118 },
-  dialogos: [
-    "Hola, estás en la Casa del Estudiante. Puedes seguir caminando libremente.",
-    "Pronto abriremos el reto de consumo responsable junto a la barra.",
-  ],
+  dialogos: guiaCasaEstudiante.dialogos,
   indiceDialogo: 0,
   dialogoVisible: false,
   dentroDeRango: false,
@@ -167,11 +172,12 @@ export function crearEstadoSalaLocal(
     posicion: posicionInicial,
     destino: posicionInicial,
     npc: npcInicial,
+    minijuegoAbierto: null,
   };
 }
 
 /**
-- Reemplaza el destino del avatar y activa el diálogo si el clic fue sobre el NPC, sin impedir caminar.
+- Reemplaza el destino del avatar, avanza el diálogo del guía y abre su minijuego sin impedir caminar.
  */
 export function establecerDestinoSala(
   estado: EstadoSalaLocal,
@@ -179,10 +185,16 @@ export function establecerDestinoSala(
 ): EstadoSalaLocal {
   const clicEnNpc =
     distanciaEntrePuntos(estado.npc.posicion, destino) <= radioClicNpc;
-
+  const apertura = abrirMinijuegoDesdeGuia(
+    estado.salaId,
+    clicEnNpc,
+    estado.npc.dialogoVisible,
+    estado.npc.indiceDialogo,
+  );
+  const ultimoDialogo = estado.npc.dialogos.length - 1;
   const siguienteIndice =
-    clicEnNpc && estado.npc.dialogoVisible
-      ? (estado.npc.indiceDialogo + 1) % estado.npc.dialogos.length
+    clicEnNpc && estado.npc.dialogoVisible && apertura === null
+      ? Math.min(estado.npc.indiceDialogo + 1, ultimoDialogo)
       : estado.npc.indiceDialogo;
 
   return {
@@ -191,6 +203,7 @@ export function establecerDestinoSala(
       x: destino.x,
       y: destino.y,
     },
+    minijuegoAbierto: apertura ?? estado.minijuegoAbierto,
     npc: clicEnNpc
       ? {
           ...estado.npc,
@@ -199,6 +212,26 @@ export function establecerDestinoSala(
         }
       : estado.npc,
   };
+}
+
+/**
+- Entrega el resultado del minijuego abierto a la acreditación. No suma monedas en la sala.
+ */
+export function entregarResultadoDeLaGuia<Respuesta>(
+  estado: EstadoSalaLocal,
+  resultado: ResultadoRonda,
+  partidaId: string,
+  acreditar: (evidencia: EvidenciaAcreditacion) => Respuesta,
+): ConexionAcreditacion<Respuesta> {
+  if (estado.minijuegoAbierto === null) {
+    return { conectado: false, motivo: "noVerificable" };
+  }
+  return conectarResultadoVerificable(
+    estado.minijuegoAbierto,
+    resultado,
+    partidaId,
+    acreditar,
+  );
 }
 
 /**
@@ -369,6 +402,29 @@ function dibujarBurbuja(contexto: CanvasRenderingContext2D, posicion: Punto, tex
 }
 
 /**
+- Muestra en el lienzo que el guía ya abrió el minijuego de esta sala.
+ */
+function dibujarAvisoMinijuego(
+  contexto: CanvasRenderingContext2D,
+  aviso: string,
+): void {
+  contexto.save();
+  contexto.font = "14px sans-serif";
+  contexto.textAlign = "left";
+  contexto.textBaseline = "middle";
+  const ancho = Math.min(anchoSala - 24, contexto.measureText(aviso).width + 16);
+  const y = altoSala - 36;
+  contexto.fillStyle = "#ffffff";
+  contexto.fillRect(12, y, ancho, 24);
+  contexto.strokeStyle = "#0f766e";
+  contexto.lineWidth = 2;
+  contexto.strokeRect(12, y, ancho, 24);
+  contexto.fillStyle = "#172c3d";
+  contexto.fillText(aviso, 20, y + 12);
+  contexto.restore();
+}
+
+/**
  * Redibuja la escena, el NPC, los avatares, el chat y el gesto activo de cada uno.
  */
 export function dibujarSalaLocal(
@@ -394,6 +450,9 @@ export function dibujarSalaLocal(
 
   dibujarEscena(contexto, escena);
   dibujarNpc(contexto, estado.npc);
+  if (estado.minijuegoAbierto !== null) {
+    dibujarAvisoMinijuego(contexto, estado.minijuegoAbierto.aviso);
+  }
   dibujarAvatar(contexto, estado.posicion);
 
   for (const [jugadorId, posicion] of Object.entries(posicionesRemotas)) {

@@ -653,14 +653,23 @@ const contextoSalaActivo: CanvasRenderingContext2D =
         canvasSala,
       );
 
+    const minijuegoAntes =
+      estadoSalaActual.minijuegoAbierto;
+
     estadoSalaActual =
       establecerDestinoSala(
         estadoSalaActual,
         destino,
       );
 
+    const minijuegoAbierto =
+      estadoSalaActual.minijuegoAbierto;
+
     estadoSala.textContent =
-      "Moviendo avatar...";
+      minijuegoAntes === null &&
+      minijuegoAbierto !== null
+        ? minijuegoAbierto.aviso
+        : "Moviendo avatar...";
 
     if (
       animacionActual === null
