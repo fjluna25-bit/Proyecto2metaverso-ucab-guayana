@@ -24,6 +24,7 @@ import {
 import { listarZonas } from "./zonasMapa.js";
 import { iniciarInventario } from "./inventario.js";
 import { iniciarMinijuegoComunicacion } from "./minijuegoComunicacion.js";
+import { iniciarMinijuegoCasaEstudiante } from "./minijuegoCasaEstudiante.js";
 import type { Punto } from "../../shared/src/movimiento.js";
 import {
   esGestoEmote,
@@ -316,6 +317,8 @@ export function iniciarAplicacion():
   const formularioChat = obtenerElemento<HTMLFormElement>("#formChat");
   const panelMinijuego = obtenerElemento<HTMLElement>("#minijuegoComunicacion");
   const reiniciarMinijuego = iniciarMinijuegoComunicacion();
+  const panelMinijuegoCasa = obtenerElemento<HTMLElement>("#minijuegoCasaEstudiante");
+  const reiniciarMinijuegoCasa = iniciarMinijuegoCasaEstudiante();
   const textoChat = obtenerElemento<HTMLInputElement>("#textoChat");
   const botonesEmote = [
     obtenerElemento<HTMLButtonElement>("#emoteSaludar"),
@@ -420,6 +423,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
 
     vistaSala.hidden = true;
     panelMinijuego.hidden = true;
+    panelMinijuegoCasa.hidden = true;
+    reiniciarMinijuegoCasa();
     reiniciarMinijuego();
     vistaMapa.hidden = false;
 
@@ -542,6 +547,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
     vistaMapa.hidden = true;
     vistaSala.hidden = false;
     panelMinijuego.hidden = salaId !== "comunicacionSocial";
+    panelMinijuegoCasa.hidden = salaId !== "casaEstudiante";
+    reiniciarMinijuegoCasa();
     reiniciarMinijuego();
 
     redibujarSalaActual();
