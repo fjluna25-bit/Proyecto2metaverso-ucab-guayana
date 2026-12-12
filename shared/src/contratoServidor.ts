@@ -54,6 +54,28 @@ export type MensajeChat =
     readonly tipo: "chat";
   };
 
+// Gestos que un estudiante puede mostrar a quienes comparten su sala.
+export const gestosEmote = ["saludar", "bailar", "sentarse"] as const;
+
+// Uno de los tres gestos publicados. Cualquier otro texto no entra al campus.
+export type GestoEmote = (typeof gestosEmote)[number];
+
+// Carga del aviso emote: solo el gesto, sin coordenadas ni texto de chat.
+export interface CargaEmote {
+  readonly gesto: GestoEmote;
+}
+
+// Especializa el sobre genérico para que el reenvío no mezcle el gesto con el chat.
+export type MensajeEmote =
+  Omit<import("./mensaje.js").Mensaje<CargaEmote>, "tipo"> & {
+    readonly tipo: "emote";
+  };
+
+// Reconoce un gesto del campus y rechaza cualquier otro texto.
+export function esGestoEmote(valor: string): valor is GestoEmote {
+  return (gestosEmote as readonly string[]).includes(valor);
+}
+
 // Datos visibles del perfil que consume la vista de inventario.
 export interface PerfilInventario {
   readonly avatar: import("./apariencia.js").AparienciaAvatar;

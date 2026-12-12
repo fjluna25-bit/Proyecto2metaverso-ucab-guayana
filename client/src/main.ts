@@ -25,9 +25,16 @@ import { listarZonas } from "./zonasMapa.js";
 import { iniciarInventario } from "./inventario.js";
 import type { Punto } from "../../shared/src/movimiento.js";
 import {
+  esGestoEmote,
+  type GestoEmote,
+} from "../../shared/src/contratoServidor.js";
+import {
   conectarSala,
   type ControlMultijugador,
 } from "./clienteMultijugador.js";
+
+// Tiempo que saludar, bailar o sentarse permanece visible junto al avatar.
+const duracionGestoMs = 4000;
 
 /**
  * Describe la posición y el tamaño visible del canvas dentro del navegador.
@@ -307,6 +314,11 @@ export function iniciarAplicacion():
 
   const formularioChat = obtenerElemento<HTMLFormElement>("#formChat");
   const textoChat = obtenerElemento<HTMLInputElement>("#textoChat");
+  const botonesEmote = [
+    obtenerElemento<HTMLButtonElement>("#emoteSaludar"),
+    obtenerElemento<HTMLButtonElement>("#emoteBailar"),
+    obtenerElemento<HTMLButtonElement>("#emoteSentarse"),
+  ];
 
   const contextoSala =
   canvasSala.getContext("2d");
@@ -336,6 +348,8 @@ const contextoSalaActivo: CanvasRenderingContext2D =
   // Cada emisor conserva su mensaje y vencimiento sin afectar a los demás.
   let burbujas: Readonly<Record<string, string>> = {};
   const vencimientosBurbuja = new Map<string, ReturnType<typeof setTimeout>>();
+  let gestos: Readonly<Record<string, GestoEmote>> = {};
+  const vencimientosGesto = new Map<string, ReturnType<typeof setTimeout>>();
 
   let jugadorLocalId: string | null = null;
   let generacionConexion = 0;
@@ -365,6 +379,7 @@ const contextoSalaActivo: CanvasRenderingContext2D =
       posicionesRemotas,
       jugadorLocalId ?? undefined,
       burbujas,
+      gestos,
     );
   }
 
@@ -380,6 +395,9 @@ const contextoSalaActivo: CanvasRenderingContext2D =
     for (const vencimiento of vencimientosBurbuja.values()) clearTimeout(vencimiento);
     vencimientosBurbuja.clear();
     burbujas = {};
+    for (const vencimiento of vencimientosGesto.values()) clearTimeout(vencimiento);
+    vencimientosGesto.clear();
+    gestos = {};
     textoChat.value = "";
   }
 
@@ -562,6 +580,20 @@ const contextoSalaActivo: CanvasRenderingContext2D =
           }, 5000));
           redibujarSalaActual();
         },
+        (jugadorId, gesto) => {
+          if (generacionActual !== generacionConexion || estadoSalaActual?.salaId !== salaId) return;
+          const anterior = vencimientosGesto.get(jugadorId);
+          if (anterior !== undefined) clearTimeout(anterior);
+          gestos = { ...gestos, [jugadorId]: gesto };
+          vencimientosGesto.set(jugadorId, setTimeout(() => {
+            const siguientes = { ...gestos };
+            delete siguientes[jugadorId];
+            gestos = siguientes;
+            vencimientosGesto.delete(jugadorId);
+            redibujarSalaActual();
+          }, duracionGestoMs));
+          redibujarSalaActual();
+        },
       );
     } catch {
       estadoSala.textContent =
@@ -640,6 +672,16 @@ const contextoSalaActivo: CanvasRenderingContext2D =
       estadoSala.textContent = "Escribe un mensaje y espera la conexión a la sala.";
     }
   });
+
+  for (const boton of botonesEmote) {
+    boton.addEventListener("click", () => {
+      const gesto = boton.dataset.gesto;
+      if (gesto === undefined || !esGestoEmote(gesto)) return;
+      if (!conexionMultijugador?.enviarEmote(gesto)) {
+        estadoSala.textContent = "Espera la conexión a la sala para usar un gesto.";
+      }
+    });
+  }
 
   botonVolver.addEventListener(
     "click",
