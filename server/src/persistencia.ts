@@ -8,6 +8,7 @@ import {
   type ResultadoApariencia,
 } from "../../shared/src/apariencia.js";
 import {
+  monedasPorPartidaCompletada,
   validarEvidenciaRecompensa,
   type ErrorRecompensa,
   type EvidenciaValidada,
@@ -77,6 +78,16 @@ export interface PartidaRecompensaPersistida extends EvidenciaValidada {
  */
 export type ResultadoRegistroRecompensa =
   | { readonly ok: true; readonly partida: PartidaRecompensaPersistida }
+  | { readonly ok: false; readonly error: ErrorRecompensa };/**
+- Resultado de validar una partida única y acreditar sus monedas en SQLite.
+ */
+export type ResultadoAcreditacion =
+  | {
+      readonly ok: true;
+      readonly partida: PartidaRecompensaPersistida;
+      readonly monedasGanadas: number;
+      readonly monedasTotales: number;
+    }
   | { readonly ok: false; readonly error: ErrorRecompensa };
 
 /**
@@ -271,6 +282,10 @@ export function abrirPersistencia(
   const buscarPartidaRecompensaStmt = baseDatos.prepare(
     `SELECT partida_id, usuario_id, sala_id, ronda_id, aciertos, registrada_en
      FROM partidas_recompensa WHERE partida_id = ?`,
+  );const actualizarMonedasPerfilStmt = baseDatos.prepare(
+    `UPDATE perfiles
+     SET monedas = ?, actualizado_en = CURRENT_TIMESTAMP
+     WHERE usuario_id = ?`,
   );
 
   /**
@@ -492,6 +507,56 @@ export function abrirPersistencia(
       }
       return { ok: true, partida };
     });
+  }/**
+  - Valida la evidencia del minijuego, registra la partida única y suma las
+  - monedas al perfil dentro de una misma transacción SQLite.
+   */
+  function acreditarRecompensa(
+    usuarioId: number,
+    entrada: unknown,
+  ): ResultadoAcreditacion {
+    const validada = validarEvidenciaRecompensa(entrada);
+    if (!validada.ok) {
+      return validada;
+    }
+    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
+      return { ok: false, error: "usuarioInexistente" };
+    }
+    return ejecutarEnTransaccion(baseDatos, () => {
+      const perfilActual = recuperarPerfil(usuarioId);
+      if (perfilActual === null) {
+        return { ok: false, error: "usuarioInexistente" };
+      }
+      if (consultarPartidaRecompensa(validada.evidencia.partidaId) !== null) {
+        return { ok: false, error: "partidaDuplicada" };
+      }
+      insertarPartidaRecompensaStmt.run(
+        validada.evidencia.partidaId,
+        usuarioId,
+        validada.evidencia.salaId,
+        validada.evidencia.rondaId,
+        validada.evidencia.aciertos,
+      );
+      const monedasGanadas = monedasPorPartidaCompletada;
+      const monedasTotales = perfilActual.monedas + monedasGanadas;
+      const actualizacion = actualizarMonedasPerfilStmt.run(
+        monedasTotales,
+        usuarioId,
+      );
+      if (Number(actualizacion.changes) === 0) {
+        throw new Error(`No se pudo actualizar el saldo del usuario ${usuarioId}.`);
+      }
+      const partida = consultarPartidaRecompensa(validada.evidencia.partidaId);
+      if (partida === null) {
+        throw new Error("No se pudo recuperar la partida de recompensa registrada.");
+      }
+      return {
+        ok: true,
+        partida,
+        monedasGanadas,
+        monedasTotales,
+      };
+    });
   }
 
   return {
@@ -506,7 +571,7 @@ export function abrirPersistencia(
     registrarSalidaSala,
     consultarActividadesPorUsuario,
     registrarPartidaRecompensa,
-    consultarPartidaRecompensa,
+    consultarPartidaRecompensa,acreditarRecompensa,
     cerrar: () => baseDatos.close(),
   };
 }

@@ -102,7 +102,27 @@ export interface CargaRecompensa
 
 // Ruta protegida donde el servidor recibirá la evidencia de recompensa de una partida.
 export const rutaRecompensa = "/recompensa";
+// Motivos posibles de rechazo al solicitar la acreditación de una partida.
+export type ErrorAcreditacion =
+  | import("./recompensa.js").ErrorRecompensa
+  | "sesionInvalida"
+  | "solicitudInvalida";
 
+// Respuesta del servidor tras validar y acreditar una partida una sola vez.
+export type RespuestaAcreditacion =
+  | {
+      readonly ok: true;
+      readonly partidaId: string;
+      readonly salaId: import("./recompensa.js").SalaRecompensa;
+      readonly rondaId: string;
+      readonly aciertos: number;
+      readonly monedasGanadas: number;
+      readonly monedasTotales: number;
+    }
+  | {
+      readonly ok: false;
+      readonly error: ErrorAcreditacion;
+    };
 // Aviso de que un estudiante apareció en la sala.
 export interface CargaEntradaJugador {
   jugadorId: string;

@@ -18,6 +18,8 @@ export const salasConRecompensa = [
   "casaEstudiante",
 ] as const;
 
+// Cantidad fija de monedas acreditadas al completar las cinco decisiones válidas.
+export const monedasPorPartidaCompletada = 25;
 // Longitud máxima permitida para el identificador único de cada partida.
 const longitudMaximaPartidaId = 120;
 

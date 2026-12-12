@@ -9,7 +9,7 @@ import {
   rutaRegistro,
   rutaInicioSesion,
   rutaCerrarSesion,
-  rutaPerfil,rutaApariencia,
+  rutaPerfil,rutaApariencia,rutaRecompensa,
   rutaSalud,
   rutaSocket,
   type SolicitudRegistro,
@@ -645,7 +645,7 @@ if (
         rutaRegistro,
         rutaInicioSesion,
         rutaCerrarSesion,
-        rutaPerfil,rutaApariencia,
+        rutaPerfil,rutaApariencia,rutaRecompensa,
       ].includes(ruta)
     ) {
       responder(
@@ -711,7 +711,57 @@ if (
       );
       return;
     }
-
+if (ruta === rutaRecompensa) {
+      const mensaje = texto === null ? null : textoAMensaje(texto);
+      const ficha = mensaje?.tipo === "monedas" ? leerFicha(mensaje.carga) : null;
+      const sesion = ficha === null ? null : sesiones.consultar(ficha);
+      if (sesion === null || mensaje === null || mensaje.origen !== sesion.usuarioId) {
+        responder(
+          respuesta,
+          401,
+          crearMensaje("monedas", "servidor", "campus", {
+            ok: false,
+            error: "sesionInvalida",
+          }),
+        );
+        return;
+      }
+      const resultado = opciones.persistencia.acreditarRecompensa(
+        Number(sesion.usuarioId),
+        mensaje.carga,
+      );
+      if (!resultado.ok) {
+        const estadoHttp =
+          resultado.error === "partidaDuplicada"
+            ? 409
+            : resultado.error === "usuarioInexistente"
+              ? 404
+              : 400;
+        responder(
+          respuesta,
+          estadoHttp,
+          crearMensaje("monedas", "servidor", "campus", {
+            ok: false,
+            error: resultado.error,
+          }),
+        );
+        return;
+      }
+      responder(
+        respuesta,
+        200,
+        crearMensaje("monedas", "servidor", "campus", {
+          ok: true,
+          partidaId: resultado.partida.partidaId,
+          salaId: resultado.partida.salaId,
+          rondaId: resultado.partida.rondaId,
+          aciertos: resultado.partida.aciertos,
+          monedasGanadas: resultado.monedasGanadas,
+          monedasTotales: resultado.monedasTotales,
+        }),
+      );
+      return;
+    }
     if (
       ruta === rutaCerrarSesion
     ) {
