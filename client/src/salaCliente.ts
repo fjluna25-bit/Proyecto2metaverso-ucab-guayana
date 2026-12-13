@@ -25,7 +25,7 @@ import {
 } from "./movimiento.js";
 
 /**
-- Describe el habitante interactivo colocado en una sala jugable del campus.
+- Habitante de una sala jugable. El guía abre el minijuego; el resto solo orienta y nadie corta el paso.
  */
 export interface NpcSala {
   readonly id: string;
@@ -35,16 +35,17 @@ export interface NpcSala {
   readonly indiceDialogo: number;
   readonly dialogoVisible: boolean;
   readonly dentroDeRango: boolean;
+  readonly esGuia: boolean;
 }
 
 /**
-- Conserva el estado inmutable del avatar, del guía y del minijuego que ese guía abrió.
+- Conserva el estado inmutable del avatar, de los NPC de la sala y del minijuego que el guía abrió.
  */
 export interface EstadoSalaLocal {
   readonly salaId: IdSala;
   readonly posicion: Punto;
   readonly destino: Punto;
-  readonly npc: NpcSala;
+  readonly npcs: readonly NpcSala[];
   readonly minijuegoAbierto: AperturaMinijuego | null;
 }
 
@@ -89,6 +90,16 @@ const colorAvatarRemoto = "#dc2626";
 const bordeAvatar = "#ffffff";
 
 /**
+- Color del guía, para distinguirlo de quien solo da indicaciones en la misma sala.
+ */
+const colorGuia = "#0f766e";
+
+/**
+- Color de un NPC que orienta al visitante y no abre el minijuego de la sala.
+ */
+const colorHabitante = "#b45309";
+
+/**
 - Guía de Comunicación Social, en redacción y fuera del punto de aparición.
  */
 const npcComunicacionSocial: NpcSala = {
@@ -99,7 +110,34 @@ const npcComunicacionSocial: NpcSala = {
   indiceDialogo: 0,
   dialogoVisible: false,
   dentroDeRango: false,
+  esGuia: true,
 };
+
+/**
+- Locutora de la cabina. Da instrucciones al acercarse y deja cruzar hacia el estudio.
+ */
+const npcCabinaComunicacion: NpcSala = {
+  id: "npc-lucia",
+  nombre: "Lucía",
+  posicion: { x: 582, y: 158 },
+  dialogos: [
+    "Soy Lucía, de la cabina. Acércate: el paso sigue libre.",
+    "Puedes cruzar entre nosotros. Ningún NPC detiene al avatar.",
+    "Valeria, en redacción, es la guía del contraste de la noticia.",
+  ],
+  indiceDialogo: 0,
+  dialogoVisible: false,
+  dentroDeRango: false,
+  esGuia: false,
+};
+
+/**
+- Habitantes de Comunicación Social: la guía en redacción y la locutora en la cabina.
+ */
+const npcsComunicacionSocial: readonly NpcSala[] = [
+  npcComunicacionSocial,
+  npcCabinaComunicacion,
+];
 
 /**
 - Guía de la Casa del Estudiante, junto a la barra y fuera del punto de aparición.
@@ -112,6 +150,7 @@ const npcCasaEstudiante: NpcSala = {
   indiceDialogo: 0,
   dialogoVisible: false,
   dentroDeRango: false,
+  esGuia: true,
 };
 
 /**
@@ -148,7 +187,7 @@ export function salaTieneEscena(
 }
 
 /**
-- Crea el estado inicial del jugador y del NPC en el centro de la sala seleccionada.
+- Crea el estado inicial del jugador y de los NPC, con el avatar en el centro de la sala.
  */
 export function crearEstadoSalaLocal(
   salaId: IdSala,
@@ -162,40 +201,78 @@ export function crearEstadoSalaLocal(
     y: altoSala / 2,
   };
 
-  const npcInicial =
+  const npcsIniciales =
     salaId === "comunicacionSocial"
-      ? npcComunicacionSocial
-      : npcCasaEstudiante;
+      ? npcsComunicacionSocial
+      : [npcCasaEstudiante];
 
   return {
     salaId,
     posicion: posicionInicial,
     destino: posicionInicial,
-    npc: npcInicial,
+    npcs: npcsIniciales,
     minijuegoAbierto: null,
   };
 }
 
 /**
-- Reemplaza el destino del avatar, avanza el diálogo del guía y abre su minijuego sin impedir caminar.
+- Localiza al NPC bajo el clic. Si no hay nadie, el avatar sigue hacia ese punto del suelo.
+ */
+function npcAlcanzadoPorClic(
+  npcs: readonly NpcSala[],
+  destino: Punto,
+): NpcSala | null {
+  let elegido: NpcSala | null = null;
+  let mejorDistancia = radioClicNpc;
+  for (const npc of npcs) {
+    const distancia = distanciaEntrePuntos(npc.posicion, destino);
+    if (distancia <= mejorDistancia) {
+      mejorDistancia = distancia;
+      elegido = npc;
+    }
+  }
+  return elegido;
+}
+
+/**
+- Muestra el diálogo al pulsar un NPC y avanza sus instrucciones sin abrir el juego de otro.
+ */
+function dialogoTrasClic(
+  npc: NpcSala,
+  abrioMinijuego: boolean,
+): NpcSala {
+  const ultimoDialogo = npc.dialogos.length - 1;
+  const siguienteIndice =
+    npc.dialogoVisible && !abrioMinijuego
+      ? Math.min(npc.indiceDialogo + 1, ultimoDialogo)
+      : npc.indiceDialogo;
+  return {
+    ...npc,
+    indiceDialogo: siguienteIndice,
+    dialogoVisible: true,
+  };
+}
+
+/**
+- Reemplaza el destino del avatar. El clic habla con un NPC y el suelo sigue transitable.
  */
 export function establecerDestinoSala(
   estado: EstadoSalaLocal,
   destino: Punto,
 ): EstadoSalaLocal {
-  const clicEnNpc =
-    distanciaEntrePuntos(estado.npc.posicion, destino) <= radioClicNpc;
+  const pulsado = npcAlcanzadoPorClic(estado.npcs, destino);
   const apertura = abrirMinijuegoDesdeGuia(
     estado.salaId,
-    clicEnNpc,
-    estado.npc.dialogoVisible,
-    estado.npc.indiceDialogo,
+    pulsado?.esGuia === true,
+    pulsado?.dialogoVisible === true,
+    pulsado?.indiceDialogo ?? 0,
   );
-  const ultimoDialogo = estado.npc.dialogos.length - 1;
-  const siguienteIndice =
-    clicEnNpc && estado.npc.dialogoVisible && apertura === null
-      ? Math.min(estado.npc.indiceDialogo + 1, ultimoDialogo)
-      : estado.npc.indiceDialogo;
+  const npcs =
+    pulsado === null
+      ? estado.npcs
+      : estado.npcs.map((npc) =>
+          npc.id === pulsado.id ? dialogoTrasClic(pulsado, apertura !== null) : npc,
+        );
 
   return {
     ...estado,
@@ -204,13 +281,7 @@ export function establecerDestinoSala(
       y: destino.y,
     },
     minijuegoAbierto: apertura ?? estado.minijuegoAbierto,
-    npc: clicEnNpc
-      ? {
-          ...estado.npc,
-          indiceDialogo: siguienteIndice,
-          dialogoVisible: true,
-        }
-      : estado.npc,
+    npcs,
   };
 }
 
@@ -235,7 +306,7 @@ export function entregarResultadoDeLaGuia<Respuesta>(
 }
 
 /**
-- Calcula la siguiente posición local y actualiza la cercanía con el NPC sin detener el movimiento.
+- Avanza al avatar y hace que cada NPC muestre sus instrucciones al acercarse, sin frenar el paso.
  */
 export function avanzarSalaLocal(
   estado: EstadoSalaLocal,
@@ -245,20 +316,25 @@ export function avanzarSalaLocal(
     estado.destino,
     avanceAvatar,
   );
-  const cerca =
-    distanciaEntrePuntos(estado.npc.posicion, nuevaPosicion) <= rangoProximidadNpc;
+  let cambio = false;
+  const npcs = estado.npcs.map((npc) => {
+    const cerca =
+      distanciaEntrePuntos(npc.posicion, nuevaPosicion) <= rangoProximidadNpc;
+    if (cerca === npc.dentroDeRango) {
+      return npc;
+    }
+    cambio = true;
+    return {
+      ...npc,
+      dentroDeRango: cerca,
+      dialogoVisible: cerca,
+    };
+  });
 
   return {
     ...estado,
     posicion: nuevaPosicion,
-    npc:
-      cerca === estado.npc.dentroDeRango
-        ? estado.npc
-        : {
-            ...estado.npc,
-            dentroDeRango: cerca,
-            dialogoVisible: cerca,
-          },
+    npcs: cambio ? npcs : estado.npcs,
   };
 }
 
@@ -277,17 +353,26 @@ export function obtenerDestinoSalaDesdeEvento(
 }
 
 /**
-- Dibuja el NPC de la sala, su etiqueta y su globo de diálogo en Canvas 2D.
+- Dibuja un NPC, el aro que marca la cercanía y el globo con su instrucción.
  */
 function dibujarNpc(
   contexto: CanvasRenderingContext2D,
   npc: NpcSala,
 ): void {
+  const color = npc.esGuia ? colorGuia : colorHabitante;
   contexto.save();
+
+  if (npc.dentroDeRango) {
+    contexto.beginPath();
+    contexto.arc(npc.posicion.x, npc.posicion.y, radioNpc + 8, 0, Math.PI * 2);
+    contexto.strokeStyle = color;
+    contexto.lineWidth = 2;
+    contexto.stroke();
+  }
 
   contexto.beginPath();
   contexto.arc(npc.posicion.x, npc.posicion.y, radioNpc, 0, Math.PI * 2);
-  contexto.fillStyle = "#0f766e";
+  contexto.fillStyle = color;
   contexto.fill();
   contexto.strokeStyle = bordeAvatar;
   contexto.lineWidth = 3;
@@ -308,7 +393,7 @@ function dibujarNpc(
 
     contexto.fillStyle = "#ffffff";
     contexto.fillRect(xGlobo, yGlobo, anchoGlobo, altoGlobo);
-    contexto.strokeStyle = "#0f766e";
+    contexto.strokeStyle = color;
     contexto.lineWidth = 2;
     contexto.strokeRect(xGlobo, yGlobo, anchoGlobo, altoGlobo);
 
@@ -416,7 +501,7 @@ function dibujarAvisoMinijuego(
   const y = altoSala - 36;
   contexto.fillStyle = "#ffffff";
   contexto.fillRect(12, y, ancho, 24);
-  contexto.strokeStyle = "#0f766e";
+  contexto.strokeStyle = colorGuia;
   contexto.lineWidth = 2;
   contexto.strokeRect(12, y, ancho, 24);
   contexto.fillStyle = "#172c3d";
@@ -425,7 +510,7 @@ function dibujarAvisoMinijuego(
 }
 
 /**
- * Redibuja la escena, el NPC, los avatares, el chat y el gesto activo de cada uno.
+- Redibuja la escena, los NPC, los avatares, el chat y el gesto activo de cada uno.
  */
 export function dibujarSalaLocal(
   contexto: CanvasRenderingContext2D,
@@ -449,7 +534,9 @@ export function dibujarSalaLocal(
   );
 
   dibujarEscena(contexto, escena);
-  dibujarNpc(contexto, estado.npc);
+  for (const npc of estado.npcs) {
+    dibujarNpc(contexto, npc);
+  }
   if (estado.minijuegoAbierto !== null) {
     dibujarAvisoMinijuego(contexto, estado.minijuegoAbierto.aviso);
   }

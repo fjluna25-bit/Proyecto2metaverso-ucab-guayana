@@ -2,16 +2,28 @@ import { equal } from "node:assert/strict";
 import { test } from "node:test";
 import { decisionesPorRonda, evaluarRonda, type Decision, type RondaDecisiones } from "../../shared/src/motorDecisiones.js";
 import {
+  avanzarSalaLocal,
+  avatarEnDestino,
   crearEstadoSalaLocal,
   entregarResultadoDeLaGuia,
   establecerDestinoSala,
   type EstadoSalaLocal,
+  type NpcSala,
 } from "./salaCliente.js";
+
+// Localiza al guía de la sala para pulsar sus diálogos sin confundirlo con los demás NPC.
+function guiaDe(estado: EstadoSalaLocal): NpcSala {
+  const guia = estado.npcs.find((npc) => npc.esGuia);
+  if (guia === undefined) {
+    throw new Error("la sala no tiene guía");
+  }
+  return guia;
+}
 
 function clicsSobreGuia(estado: EstadoSalaLocal, veces: number): EstadoSalaLocal {
   let actual = estado;
   for (let indice = 0; indice < veces; indice += 1) {
-    actual = establecerDestinoSala(actual, actual.npc.posicion);
+    actual = establecerDestinoSala(actual, guiaDe(actual).posicion);
   }
   return actual;
 }
@@ -38,10 +50,10 @@ test("el clic sobre cada guía abre su minijuego y el suelo no lo abre", () => {
 
   equal(antes, null);
   equal(tresClics.minijuegoAbierto, null);
-  equal(tresClics.npc.indiceDialogo, 2);
+  equal(guiaDe(tresClics).indiceDialogo, 2);
   equal(abierta.minijuegoAbierto?.minijuegoId, "contrastarNoticia");
   equal(abierta.minijuegoAbierto?.salaId, "comunicacionSocial");
-  equal(abierta.npc.dialogos[0], comunicacion.npc.dialogos[0]);
+  equal(guiaDe(abierta).dialogos[0], guiaDe(comunicacion).dialogos[0]);
   equal(suelo.minijuegoAbierto?.minijuegoId, "contrastarNoticia");
   equal(comunicacion.minijuegoAbierto, null);
 
@@ -93,4 +105,56 @@ test("el resultado verificable de Comunicación Social llega a la acreditación 
   }
   equal(conexion.respuesta.monedas, 8);
   equal(cerrada.conectado, false);
+});
+
+test("comunicacion social muestra al guia y a otro npc que reacciona sin bloquear el paso", () => {
+  const inicial = crearEstadoSalaLocal("comunicacionSocial");
+  const guia = guiaDe(inicial);
+  const locutora = inicial.npcs.find((npc) => !npc.esGuia);
+  if (locutora === undefined) {
+    throw new Error("falta el segundo npc de comunicacion social");
+  }
+
+  const instruccion = locutora.dialogos[0];
+  equal(inicial.npcs.length >= 2, true);
+  equal(guia.id, "npc-valeria");
+  equal(instruccion !== undefined && instruccion.length > 0, true);
+  equal(inicial.npcs.every((npc) => !npc.dentroDeRango && !npc.dialogoVisible), true);
+
+  const separacion = Math.hypot(
+    guia.posicion.x - locutora.posicion.x,
+    guia.posicion.y - locutora.posicion.y,
+  );
+  equal(separacion > 120, true);
+
+  const cruce = {
+    ...inicial,
+    posicion: { x: locutora.posicion.x, y: locutora.posicion.y + 90 },
+    destino: { x: locutora.posicion.x, y: locutora.posicion.y - 90 },
+  };
+  let actual = cruce;
+  let mostroInstruccion = false;
+  for (let paso = 0; paso < 80 && !avatarEnDestino(actual); paso += 1) {
+    actual = avanzarSalaLocal(actual);
+    const habitante = actual.npcs.find((npc) => npc.id === locutora.id);
+    const texto = habitante === undefined ? "" : habitante.dialogos[habitante.indiceDialogo] ?? "";
+    if (habitante !== undefined && habitante.dentroDeRango && habitante.dialogoVisible && texto.length > 0) {
+      mostroInstruccion = true;
+    }
+  }
+
+  const alTerminar = actual.npcs.find((npc) => npc.id === locutora.id);
+  equal(avatarEnDestino(actual), true);
+  equal(actual.posicion.x, locutora.posicion.x);
+  equal(actual.posicion.y, locutora.posicion.y - 90);
+  equal(mostroInstruccion, true);
+  equal(alTerminar?.dentroDeRango, false);
+  equal(alTerminar?.dialogoVisible, false);
+
+  let juntoALocutora = establecerDestinoSala(inicial, locutora.posicion);
+  juntoALocutora = establecerDestinoSala(juntoALocutora, locutora.posicion);
+  juntoALocutora = establecerDestinoSala(juntoALocutora, locutora.posicion);
+  juntoALocutora = establecerDestinoSala(juntoALocutora, locutora.posicion);
+  equal(juntoALocutora.minijuegoAbierto, null);
+  equal(guiaDe(juntoALocutora).indiceDialogo, 0);
 });

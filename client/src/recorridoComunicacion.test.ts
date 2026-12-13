@@ -20,7 +20,9 @@ test("la guía conecta las respuestas de Comunicación Social con el saldo persi
     });
     const { cuenta } = await registro.json() as { cuenta: { usuarioId: number; ficha: string } };
     let sala = crearEstadoSalaLocal("comunicacionSocial");
-    for (let indice = 0; indice < 4; indice += 1) sala = establecerDestinoSala(sala, sala.npc.posicion);
+    const guia = sala.npcs.find((npc) => npc.esGuia);
+    if (guia === undefined) throw new Error("la sala no tiene guía");
+    for (let indice = 0; indice < 4; indice += 1) sala = establecerDestinoSala(sala, guia.posicion);
     const respuestas = rondaComunicacionSocial.decisiones.map((decision) => ({
       decisionId: decision.id, opcionId: decision.idOpcionCorrecta,
     }));

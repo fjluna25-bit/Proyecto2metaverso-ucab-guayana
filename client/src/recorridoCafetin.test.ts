@@ -11,9 +11,17 @@ import { acreditarRecorridoCafetin } from "./recorridoCafetin.js";
 import { acreditarRecompensaPartida, crearPartidaId } from "./recompensaCliente.js";
 import { avanzarSalaLocal, crearEstadoSalaLocal, establecerDestinoSala, entregarResultadoDeLaGuia, type EstadoSalaLocal } from "./salaCliente.js";
 
+function posicionDelGuia(estado: EstadoSalaLocal) {
+  const guia = estado.npcs.find((npc) => npc.esGuia);
+  if (guia === undefined) {
+    throw new Error("la sala no tiene guía");
+  }
+  return guia.posicion;
+}
+
 function abrirGuia(estado: EstadoSalaLocal): EstadoSalaLocal {
   for (let indice = 0; indice < 4; indice += 1) {
-    estado = establecerDestinoSala(estado, estado.npc.posicion);
+    estado = establecerDestinoSala(estado, posicionDelGuia(estado));
   }
   return estado;
 }
