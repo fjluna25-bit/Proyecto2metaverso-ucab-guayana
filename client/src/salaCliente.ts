@@ -154,6 +154,32 @@ const npcCasaEstudiante: NpcSala = {
 };
 
 /**
+ * Habitante del cafetín: orienta sobre el consumo responsable sin abrir el reto.
+ */
+const npcMesasCafetin: NpcSala = {
+  id: "npc-sofia",
+  nombre: "Sofía",
+  posicion: { x: 540, y: 440 },
+  dialogos: [
+    "Soy Sofía. Sirve solo la comida que vas a consumir.",
+    "Separa los residuos y reutiliza tu botella cuando puedas.",
+    "Mateo, junto a la barra, te guía en el reto de la bandeja.",
+  ],
+  indiceDialogo: 0,
+  dialogoVisible: false,
+  dentroDeRango: false,
+  esGuia: false,
+};
+
+/**
+ * Habitantes de la Casa del Estudiante: el guía y quien orienta en las mesas.
+ */
+const npcsCasaEstudiante: readonly NpcSala[] = [
+  npcCasaEstudiante,
+  npcMesasCafetin,
+];
+
+/**
 - Calcula la distancia euclidiana entre dos puntos de la sala.
  */
 function distanciaEntrePuntos(origen: Punto, destino: Punto): number {
@@ -204,7 +230,7 @@ export function crearEstadoSalaLocal(
   const npcsIniciales =
     salaId === "comunicacionSocial"
       ? npcsComunicacionSocial
-      : [npcCasaEstudiante];
+      : npcsCasaEstudiante;
 
   return {
     salaId,

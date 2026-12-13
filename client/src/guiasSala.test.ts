@@ -158,3 +158,65 @@ test("comunicacion social muestra al guia y a otro npc que reacciona sin bloquea
   equal(juntoALocutora.minijuegoAbierto, null);
   equal(guiaDe(juntoALocutora).indiceDialogo, 0);
 });
+
+test("el cafetin muestra a Mateo y Sofia, reacciona a la cercania y mantiene el recorrido libre", () => {
+  const inicial = crearEstadoSalaLocal("casaEstudiante");
+  const mateo = guiaDe(inicial);
+  const sofia = inicial.npcs.find((npc) => npc.id === "npc-sofia");
+  if (sofia === undefined) throw new Error("falta el segundo NPC del cafetín");
+
+  equal(inicial.npcs.length >= 2, true);
+  equal(new Set(inicial.npcs.map((npc) => npc.id)).size, inicial.npcs.length);
+  equal(inicial.npcs.filter((npc) => npc.esGuia).length, 1);
+  equal(mateo.id, "npc-mateo");
+  equal(sofia.esGuia, false);
+  equal(sofia.dialogos.length >= 2, true);
+  equal(inicial.npcs.every((npc) => !npc.dentroDeRango && !npc.dialogoVisible), true);
+  equal(Math.hypot(mateo.posicion.x - sofia.posicion.x, mateo.posicion.y - sofia.posicion.y) > 120, true);
+
+  // Cruzar por las mesas y por la posición de Sofía no bloquea al avatar.
+  const cruce = {
+    ...inicial,
+    posicion: { x: sofia.posicion.x - 90, y: sofia.posicion.y },
+    destino: { x: sofia.posicion.x + 90, y: sofia.posicion.y },
+  };
+  let actual = cruce;
+  let mostroInstruccion = false;
+  for (let paso = 0; paso < 80 && !avatarEnDestino(actual); paso += 1) {
+    actual = avanzarSalaLocal(actual);
+    const npc = actual.npcs.find((habitante) => habitante.id === sofia.id);
+    if (npc?.dentroDeRango && npc.dialogoVisible && (npc.dialogos[npc.indiceDialogo] ?? "").length > 0) {
+      mostroInstruccion = true;
+    }
+  }
+  const alTerminar = actual.npcs.find((npc) => npc.id === sofia.id);
+  equal(avatarEnDestino(actual), true);
+  equal(actual.posicion.x, cruce.destino.x);
+  equal(actual.posicion.y, cruce.destino.y);
+  equal(mostroInstruccion, true);
+  equal(alTerminar?.dentroDeRango, false);
+  equal(alTerminar?.dialogoVisible, false);
+  equal(actual.minijuegoAbierto, null);
+
+  // Los clics de Sofía no avanzan a Mateo ni abren ningún minijuego.
+  let conversacion = inicial;
+  for (let indice = 0; indice < 4; indice += 1) {
+    conversacion = establecerDestinoSala(conversacion, sofia.posicion);
+  }
+  equal(conversacion.minijuegoAbierto, null);
+  equal(guiaDe(conversacion).indiceDialogo, 0);
+  equal(guiaDe(conversacion).dialogoVisible, false);
+  equal(conversacion.npcs.find((npc) => npc.id === sofia.id)?.indiceDialogo, sofia.dialogos.length - 1);
+
+  // Mateo conserva el recorrido y la apertura exclusiva del ODS 12.
+  const tresClics = clicsSobreGuia(conversacion, 3);
+  equal(tresClics.minijuegoAbierto, null);
+  const abierta = clicsSobreGuia(tresClics, 1);
+  equal(abierta.minijuegoAbierto?.salaId, "casaEstudiante");
+  equal(abierta.minijuegoAbierto?.minijuegoId, "bandejaSinDesperdicio");
+  equal(abierta.minijuegoAbierto?.guiaId, "npc-mateo");
+  equal(sofia.indiceDialogo, 0);
+  const nuevaVisita = crearEstadoSalaLocal("casaEstudiante");
+  equal(nuevaVisita.minijuegoAbierto, null);
+  equal(nuevaVisita.npcs.every((npc) => npc.indiceDialogo === 0 && !npc.dialogoVisible), true);
+});
