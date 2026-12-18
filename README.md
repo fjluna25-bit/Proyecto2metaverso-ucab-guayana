@@ -4,6 +4,15 @@ Metaverso del campus UCAB Guayana. Asignatura: Tópicos Especiales de Programaci
 
 Esta configuración cubre `shared`, `client` y `server` con TypeScript estricto. El servidor registra estudiantes, dibuja las dos salas asignadas y atiende HTTP y WebSocket en el mismo proceso.
 
+## Equipo
+
+- Nadim Naser Nasser
+- Fabio Gorgone
+- Fredery Luna
+- Andrés Chavarri
+
+[Informe técnico del proyecto](docs/Informe_Tecnico_Metaverso_UCAB_Guayana.docx)
+
 ## Requisitos
 
 Node.js 22.18 o superior. Las pruebas de TypeScript se ejecutan con `node --test`, incluido en esa versión. No hace falta otro ejecutor.
